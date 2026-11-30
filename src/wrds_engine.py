@@ -19,9 +19,12 @@ See DOCS/WRDS_MODE_DESIGN.md, sections 3, 4 and 7. At each rebalance date t:
    factor order, each adding its next-best stock and skipping stocks already picked.
    top_n only ever holds stocks with a score (all of them when there are at most top_n).
    At top_pct 100 every stock in the filter is held, with or without a score (a run
-   without factors holds the whole filter, so it needs top_pct 100). Equal or market cap
-   (mkt_cap_musd at t) weighted: within each sleeve, or for Mixing with top_n across
-   all the picked stocks.
+   without factors holds the whole filter, so it needs top_pct 100). Equal, market cap
+   (mkt_cap_musd at t) or rank weighted: within each sleeve, or for Mixing with top_n
+   across all the picked stocks. Rank weighting (rank_weights) gives the best of n
+   stocks n points, the next n - 1, down to 1 for the last, and weights by points; the
+   positions and holdings then have weight_rank, the rank the weight came from (in Mixing
+   with top_n, the turn that picked the stock, which can differ from its rank).
 4. Holding period (t, t']: buy and hold, so weights drift with each stock's compounded
    monthly returns (delisting returns included). After a stock's delisting month its
    money earns the risk-free rate until t'. A month without a return, before any
@@ -78,6 +81,32 @@ UNIVERSE_COLUMNS = ['date', 'permno', 'ticker', 'security_name', 'sector_name', 
 # The panel's four GICS name columns -> their holdings columns
 HOLDINGS_GICS_COLUMNS = {'gsector_name': 'gics_sector', 'ggroup_name': 'gics_industry_group',
                          'gind_name': 'gics_industry', 'gsubind_name': 'gics_sub_industry'}
+
+
+def validate_weighting(use_market_cap_weight: bool, use_rank_weight: bool, factors: List[str]) -> None:
+    """Raises ValueError when two weightings are chosen, or rank weighting has no factor to rank by."""
+    if use_market_cap_weight and use_rank_weight:
+        raise ValueError("Choose one weighting: market cap or rank, not both.")
+    if use_rank_weight and not factors:
+        raise ValueError("Rank weighting needs at least one factor to rank the stocks by.")
+
+
+def rank_weights(rank: pd.Series, dates: pd.Series) -> pd.Series:
+    """
+    Rank weighting's points on each date: with n stocks ranked 1 (best) to n, the stock at
+    rank r gets n - r + 1 points, so the best gets n and the last 1. A stock without a
+    rank (held at top_pct 100 without a score) gets 1, like the last. Not normalized.
+    """
+    n = rank.groupby(dates).transform('max')
+    return (n - rank + 1).fillna(1.0).clip(lower=1.0).astype(float)
+
+
+def weight_ranks(points: pd.Series, dates: pd.Series) -> pd.Series:
+    """
+    The rank each stock's rank weight came from (1 = the most points): n + 1 - points on a
+    date whose best has n points, so a stock held without a score has the last rank.
+    """
+    return (points.groupby(dates).transform('max') + 1 - points).astype(int)
 
 
 def hold_rule(top_pct: Optional[float] = None, top_n: Optional[int] = None) -> Tuple[Optional[float], Optional[int]]:
@@ -164,13 +193,13 @@ def factor_zscores(universe: pd.DataFrame, column: str, higher_is_better: bool) 
 
 
 def _top_ranked(universe: pd.DataFrame, scores: pd.Series, top_pct: Optional[float], top_n: Optional[int],
-                use_market_cap_weight: bool) -> pd.DataFrame:
+                use_market_cap_weight: bool, use_rank_weight: bool = False) -> pd.DataFrame:
     """
     On each date, the top top_pct% (at least one) or the top top_n of the stocks with a
     score, best first with ties broken by permno, and each one's weight within the
-    selection. top_n holds only stocks with a score, all of them when there are at most
-    top_n. At top_pct 100 every stock in universe is picked, those without a score ranked
-    last by permno.
+    selection (equal, market cap, or by rank_weights of the stocks with a score). top_n
+    holds only stocks with a score, all of them when there are at most top_n. At top_pct
+    100 every stock in universe is picked, those without a score ranked last by permno.
     """
     ranked = pd.DataFrame({'date': universe['date'], 'permno': universe['permno'], 'score': scores,
                            'cap': universe['mkt_cap_musd']})
@@ -185,17 +214,25 @@ def _top_ranked(universe: pd.DataFrame, scores: pd.Series, top_pct: Optional[flo
         limit = np.maximum(1, np.floor(scored.groupby(ranked['date']).transform('sum') * (top_pct / 100.0)))
         whole = top_pct >= 100.0
     picked = ranked[whole | (scored & (ranked['rank'] <= limit))].copy()
-    raw = picked['cap'] if use_market_cap_weight else pd.Series(1.0, index=picked.index)
+    if use_market_cap_weight:
+        raw = picked['cap']
+    elif use_rank_weight:
+        raw = rank_weights(picked['rank'].where(picked['score'].notna()), picked['date'])
+        picked['weight_rank'] = weight_ranks(raw, picked['date'])
+    else:
+        raw = pd.Series(1.0, index=picked.index)
     picked['weight'] = raw / raw.groupby(picked['date']).transform('sum')
     return picked.drop(columns='cap')
 
 
 def select_positions(universe: pd.DataFrame, factors: List[str], factor_directions: Dict[str, str],
                      factor_combination: str = 'mixing', top_pct: Optional[float] = None,
-                     use_market_cap_weight: bool = False, top_n: Optional[int] = None) -> pd.DataFrame:
+                     use_market_cap_weight: bool = False, top_n: Optional[int] = None,
+                     use_rank_weight: bool = False) -> pd.DataFrame:
     """
     The positions bought at every date in universe: date, sleeve, permno, rank (within
     the sleeve), score, and weight (share of the whole portfolio; each date sums to 1).
+    Rank weighted, also weight_rank: the rank its weight came from (see rank_weights).
 
     Integrating is one sleeve ranked by the mean z-score of the stocks that have every
     factor. Mixing with top_pct is one sleeve per factor, each with 1 / len(factors) of
@@ -204,6 +241,7 @@ def select_positions(universe: pd.DataFrame, factors: List[str], factor_directio
     factors (top_pct 100 only), one sleeve holds every stock, ranked by permno.
     """
     top_pct, top_n = hold_rule(top_pct, top_n)
+    validate_weighting(use_market_cap_weight, use_rank_weight, factors)
     zscores = {f: factor_zscores(universe, f, factor_directions.get(f, 'top') == 'top') for f in factors}
     if not factors:
         unscored = pd.Series(np.nan, index=universe.index)
@@ -211,20 +249,23 @@ def select_positions(universe: pd.DataFrame, factors: List[str], factor_directio
     elif factor_combination == 'integrating':
         composite = pd.concat(zscores.values(), axis=1)
         composite = composite.mean(axis=1).where(composite.notna().all(axis=1))
-        sleeves = [_top_ranked(universe, composite, top_pct, top_n, use_market_cap_weight).assign(sleeve=0)]
+        sleeves = [_top_ranked(universe, composite, top_pct, top_n, use_market_cap_weight,
+                               use_rank_weight).assign(sleeve=0)]
     elif top_n is not None:
-        sleeves = [_take_turns(universe, [zscores[f] for f in factors], top_n, use_market_cap_weight)]
+        sleeves = [_take_turns(universe, [zscores[f] for f in factors], top_n, use_market_cap_weight,
+                               use_rank_weight)]
     else:
         sleeves = []
         for i, f in enumerate(factors):
-            sleeve = _top_ranked(universe, zscores[f], top_pct, top_n, use_market_cap_weight)
+            sleeve = _top_ranked(universe, zscores[f], top_pct, top_n, use_market_cap_weight, use_rank_weight)
             sleeves.append(sleeve.assign(sleeve=i, weight=sleeve['weight'] / len(factors)))
     positions = pd.concat(sleeves, ignore_index=True)
-    return positions[['date', 'sleeve', 'permno', 'rank', 'score', 'weight']]
+    return positions[['date', 'sleeve', 'permno', 'rank', 'score', 'weight']
+                     + (['weight_rank'] if use_rank_weight else [])]
 
 
 def _take_turns(universe: pd.DataFrame, sleeve_scores: List[pd.Series], top_n: int,
-                use_market_cap_weight: bool) -> pd.DataFrame:
+                use_market_cap_weight: bool, use_rank_weight: bool = False) -> pd.DataFrame:
     """
     Mixing with top_n: on each date, top_n different stocks in total. The sleeves take turns
     in factor order, each adding its next-best stock by its own score (ties by permno) and
@@ -232,7 +273,8 @@ def _take_turns(universe: pd.DataFrame, sleeve_scores: List[pd.Series], top_n: i
     every stock with a score is held). A stock without a score in any sleeve is never held,
     even when top_n is at least the stocks in the filter. Each position has the sleeve that
     picked it, its rank and score in that sleeve, and a weight across all the picked stocks
-    (equal or market cap), not a sleeve's share.
+    (equal, market cap, or rank), not a sleeve's share. Rank weighting ranks the stocks by
+    the turn that picked them: the first turn's stocks (each sleeve's best) share rank 1.
     """
     k = len(sleeve_scores)
     queues = {}
@@ -271,6 +313,10 @@ def _take_turns(universe: pd.DataFrame, sleeve_scores: List[pd.Series], top_n: i
         caps = universe.set_index(['date', 'permno'])['mkt_cap_musd']
         raw = pd.Series(caps.reindex(pd.MultiIndex.from_frame(positions[['date', 'permno']])).to_numpy(),
                         index=positions.index)
+    elif use_rank_weight:
+        turn = positions.groupby(['date', 'sleeve']).cumcount() + 1
+        raw = rank_weights(turn.astype(float), positions['date'])
+        positions['weight_rank'] = turn.astype(int)
     else:
         raw = pd.Series(1.0, index=positions.index)
     positions['weight'] = raw / raw.groupby(positions['date']).transform('sum')
@@ -288,7 +334,8 @@ def rank_stocks(data: WrdsData, date: pd.Timestamp, factors: List[str], factor_d
                 factor_combination: str = 'mixing', top_pct: Optional[float] = None,
                 use_market_cap_weight: bool = False, restrict_fossil_fuels: bool = False,
                 selected_sectors: Optional[Iterable[str]] = None,
-                gics_filter: Optional[Dict[str, Any]] = None, top_n: Optional[int] = None) -> pd.DataFrame:
+                gics_filter: Optional[Dict[str, Any]] = None, top_n: Optional[int] = None,
+                use_rank_weight: bool = False) -> pd.DataFrame:
     """
     Every stock a backtest could buy on one rebalance date, ranked: its raw factor
     values and z-scores (z_<column>), the composite score (mean z-score, only for stocks
@@ -321,7 +368,7 @@ def rank_stocks(data: WrdsData, date: pd.Timestamp, factors: List[str], factor_d
             table[f'rank_{f}'] = _ranks(zscores[f], table['permno'])
 
     held = select_positions(universe, factors, factor_directions, factor_combination, top_pct,
-                            use_market_cap_weight, top_n).groupby('permno')['weight'].sum()
+                            use_market_cap_weight, top_n, use_rank_weight).groupby('permno')['weight'].sum()
     table['held'] = table['permno'].isin(held.index)
     table['weight'] = table['permno'].map(held).fillna(0.0)
     table = table.rename(columns={'security_name': 'name', 'sector_name': 'sector', 'prc': 'price'})
@@ -394,13 +441,15 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
                 trading_cost_bps: float = 0.0,
                 gics_filter: Optional[Dict[str, Any]] = None,
                 top_n: Optional[int] = None,
-                liquidity_limit: Optional[float] = None) -> Tuple[Dict[str, Any], pd.DataFrame]:
+                liquidity_limit: Optional[float] = None,
+                use_rank_weight: bool = False) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
     Backtests the holding periods between consecutive dates (rebalancing at every date
     but the last). See run_wrds_backtest for the arguments and the results.
     """
     gics_filter = validate_inputs(factors, factor_directions, factor_combination, top_pct, selected_sectors,
                                   gics_filter, top_n)
+    validate_weighting(use_market_cap_weight, use_rank_weight, factors)
     liquidity_limit = job_liquidity_limit(liquidity_limit)
     trading_cost_bps = validate_trading_cost_bps(trading_cost_bps)
     if len(dates) < 2:
@@ -418,7 +467,7 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
         panel = add_volume(panel, data.dollar_volume)
     universe = eligible_universe(panel, restrict_fossil_fuels, gics_filter=gics_filter)
     positions = select_positions(universe, factors, factor_directions, factor_combination,
-                                 top_pct, use_market_cap_weight, top_n)
+                                 top_pct, use_market_cap_weight, top_n, use_rank_weight)
 
     rf_monthly, rf_filled = _risk_free(data)
     by_date = dict(tuple(positions.groupby('date')))
@@ -565,7 +614,8 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     """
     One row per stock held per rebalance date, merged over Mixing sleeves the way
     Legacy's holdings table merges them: weights summed, rank and score from the sleeve
-    where it ranked best, picked_by listing every sleeve that bought it.
+    where it ranked best, picked_by listing every sleeve that bought it. Rank weighted runs
+    also have weight_rank (from that sleeve) before 'weight'.
 
     values are the money invested at each rebalance date (after its trading cost).
     traded (date, permno, traded: |target - drifted weight|), given for runs with
@@ -577,7 +627,8 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     Weights, returns and contributions are decimals (Legacy's table shows percent).
     """
     best = positions.sort_values(['date', 'permno', 'rank', 'sleeve']).drop_duplicates(['date', 'permno'])
-    table = best[['date', 'permno', 'rank', 'score']].merge(
+    with_weight_rank = 'weight_rank' in positions.columns
+    table = best[['date', 'permno', 'rank', 'score'] + (['weight_rank'] if with_weight_rank else [])].merge(
         positions.groupby(['date', 'permno'], as_index=False)['weight'].sum(), on=['date', 'permno'])
     if factor_combination == 'mixing':
         # Each stock's sleeves as a bitmask (a sleeve buys a stock at most once; at most 40
@@ -613,7 +664,7 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     columns = (['rebalance_date', 'rank', 'permno', 'ticker', 'name', 'sector'] + gics
                + (['picked_by'] if factor_combination == 'mixing' else []) + ['score']
                + list(dict.fromkeys(factors))
-               + ['weight'] + (['traded'] if with_traded else [])
+               + (['weight_rank'] if with_weight_rank else []) + ['weight'] + (['traded'] if with_traded else [])
                + ['shares', 'buy_price', 'dollar_value']
                + (['dollar_volume', 'volume_share'] if with_volume else [])
                + ['period_return', 'contribution', 'delisted', 'missing_return_months'])
@@ -633,7 +684,8 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
                       trading_cost_bps: float = 0.0,
                       gics_filter: Optional[Dict[str, Any]] = None,
                       top_n: Optional[int] = None,
-                      liquidity_limit: Optional[float] = None) -> Tuple[Dict[str, Any], pd.DataFrame]:
+                      liquidity_limit: Optional[float] = None,
+                      use_rank_weight: bool = False) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
     Backtests factor portfolios on the WRDS data, rebalanced at the frequency's month
     ends over the calendar years start_year to end_year (src/wrds_calendar.py).
@@ -645,6 +697,8 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
         frequency: 'semiannual', 'quarterly' or 'monthly'.
         top_pct, top_n: how many stocks each selection holds, the top top_pct% or the top
             top_n (one or neither, see hold_rule; neither is the top 10%).
+        use_market_cap_weight, use_rank_weight: weight the stocks picked by market cap or
+            by rank (at most one; neither is equal weight). Rank weight needs a factor.
         factor_labels: column -> display name, for picked_by in the holdings.
         first_month: the data's first month, 'YYYY-MM' (tests use shorter data).
         last_month: the data's last month with returns, 'YYYY-MM'.
@@ -680,4 +734,4 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
                        factor_combination=factor_combination, restrict_fossil_fuels=restrict_fossil_fuels,
                        selected_sectors=selected_sectors, factor_labels=factor_labels,
                        trading_cost_bps=trading_cost_bps, gics_filter=gics_filter, top_n=top_n,
-                       liquidity_limit=liquidity_limit)
+                       liquidity_limit=liquidity_limit, use_rank_weight=use_rank_weight)

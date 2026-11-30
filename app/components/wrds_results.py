@@ -17,7 +17,7 @@ from typing import Any, Dict
 import pandas as pd
 import streamlit as st
 
-from app import liquidity_ui
+from app import liquidity_ui, rank_weight_ui
 from app.calculation_preview import preview_for_run, render_calculation_preview
 from app.streamlit_utils import describe_compute, load_wrds_holdings, run_wrds_ranked
 from app.wrds_tables import (
@@ -192,6 +192,8 @@ def _render_holdings(run: Dict[str, Any]) -> None:
         if raw is not None:
             table = holdings_display_table(raw, run['factors'], labels)
             _render_holdings_caption(results, len(table), period, period_return, index=i)
+            if note := rank_weight_ui.holdings_note(run['settings'], results['factor_combination']):
+                st.caption(note)
             _render_holdings_dataframe(run, table, table_number_formats(table, run['factors'], labels),
                                        f"holdings_{date}.csv")
 

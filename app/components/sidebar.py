@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 import streamlit as st
 
 import streamlit_config as config
-from app import liquidity_ui
+from app import liquidity_ui, rank_weight_ui
 from src.trading_costs import MAX_TRADING_COST_BPS
 from src.wrds_calendar import FIRST_MONTH as WRDS_FIRST_MONTH
 from src.wrds_calendar import FIRST_YEAR as WRDS_FIRST_YEAR
@@ -68,6 +68,11 @@ PARAMETER_DEFAULTS = {
     'initial_aum_input': 1000.0,
     TRADING_COST_KEY: 0,
 }
+# Portfolio weighting: WRDS mode also has Rank Weight (src/wrds_engine.rank_weights)
+RANK_WEIGHT = rank_weight_ui.RANK_WEIGHT
+WEIGHTING_OPTIONS = ["Equal Weight", "Market Cap Weight", RANK_WEIGHT]
+WEIGHTING_HELP = ("Equal: same dollars per stock. Market Cap: sized by company value. "
+                  "Rank: more dollars to the stocks your factors rank higher.")
 # WRDS Hold choice: how many of the filtered stocks each selection holds, a percent or a
 # number of stocks (src/wrds_engine.hold_rule), with each one's number input and default
 HOLD_KEY = "wrds_hold_input"
@@ -177,16 +182,19 @@ def render_sidebar(sector_options: List[str], data_source_label: str,
         st.subheader("Portfolio Weighting")
         weighting_method = st.radio(
             "Select weighting method:",
-            options=["Equal Weight", "Market Cap Weight"],
+            options=WEIGHTING_OPTIONS if wrds else WEIGHTING_OPTIONS[:2],
             index=0,
             key="weighting_method_input",
-            help="Equal: same dollars per stock. Market Cap: sized by company value."
+            help=WEIGHTING_HELP if wrds else "Equal: same dollars per stock. Market Cap: sized by company value."
         )
         use_market_cap_weight = (weighting_method == "Market Cap Weight")
+        use_rank_weight = wrds and weighting_method == RANK_WEIGHT
 
         if use_market_cap_weight:
             st.info("Portfolio will be weighted by market capitalization, aligning with the Russell 2000 methodology.")
-        hold = _render_wrds_hold() if wrds else {}
+        # Rank Weight's note depends on Hold and Factor Combination, chosen below: filled once they are
+        rank_note = st.empty() if use_rank_weight else None
+        hold = _render_wrds_hold(use_rank_weight) if wrds else {}
 
         st.divider()
 
@@ -205,6 +213,9 @@ def render_sidebar(sector_options: List[str], data_source_label: str,
             key="factor_combination_input"
         )
         factor_combination = combination_method.lower()
+        if rank_note is not None:
+            rank_note.info(rank_weight_ui.sidebar_info(factor_combination, hold.get('top_pct', DEFAULT_TOP_PCT),
+                                                       hold.get('top_n')))
 
         st.divider()
 
@@ -315,6 +326,7 @@ def render_sidebar(sector_options: List[str], data_source_label: str,
             "use_lambda": use_lambda,
             **hold,
             **({'liquidity_limit': liquidity_limit} if liquidity_limit is not None else {}),
+            **({'use_rank_weight': True} if use_rank_weight else {}),
             **costs
         }
     return {
@@ -353,11 +365,12 @@ def _render_wrds_liquidity_limit() -> Optional[float]:
     return limit
 
 
-def _render_wrds_hold() -> Dict[str, Any]:
+def _render_wrds_hold(rank_weighted: bool = False) -> Dict[str, Any]:
     """
     WRDS's Hold choice: the top X% (1-100) or the top N stocks of the filter, with one number
     input that changes with it. Returns the settings it adds: {'top_pct': x} unless it is 10%,
     {'top_n': n}, or nothing at the default 10%, so default settings are as before.
+    At 100% the caption says no factor is needed, or with Rank Weight that one still is.
     """
     choice = st.radio(
         "Hold",
@@ -394,7 +407,7 @@ def _render_wrds_hold() -> Dict[str, Any]:
              "in the filter."
     )
     if top_pct >= 100:
-        st.caption(WHOLE_FILTER_CAPTION)
+        st.caption(rank_weight_ui.WHOLE_FILTER_CAPTION if rank_weighted else WHOLE_FILTER_CAPTION)
     return {} if top_pct == DEFAULT_TOP_PCT else {'top_pct': float(top_pct)}
 
 
