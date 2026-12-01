@@ -194,6 +194,12 @@ def _render_holdings(run: Dict[str, Any]) -> None:
             _render_holdings_caption(results, len(table), period, period_return, index=i)
             if note := rank_weight_ui.holdings_note(run['settings'], results['factor_combination']):
                 st.caption(note)
+            contributions = rank_weight_ui.factor_contributions(raw, run['factors'], labels)
+            if contributions is not None:
+                st.markdown(f"**{rank_weight_ui.CONTRIBUTIONS_TITLE}** ({date})")
+                st.dataframe(contributions, hide_index=True,
+                             column_config={rank_weight_ui.CONTRIBUTION_HEADERS[2]:
+                                            st.column_config.NumberColumn(format="%.2f")})
             _render_holdings_dataframe(run, table, table_number_formats(table, run['factors'], labels),
                                        f"holdings_{date}.csv")
 

@@ -615,7 +615,9 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     One row per stock held per rebalance date, merged over Mixing sleeves the way
     Legacy's holdings table merges them: weights summed, rank and score from the sleeve
     where it ranked best, picked_by listing every sleeve that bought it. Rank weighted runs
-    also have weight_rank (from that sleeve) before 'weight'.
+    also have weight_rank (from that sleeve) before 'weight'; rank weighted Mixing runs with
+    factors also have sleeve_weight_<i> after 'weight', the part of the weight that factor i's
+    sleeve gave the stock (they add up to 'weight').
 
     values are the money invested at each rebalance date (after its trading cost).
     traded (date, permno, traded: |target - drifted weight|), given for runs with
@@ -640,6 +642,16 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
         labels = {m: ', '.join(n for i, n in enumerate(names) if m >> i & 1) for m in picked['mask'].unique()}
         picked['picked_by'] = picked.pop('mask').map(labels)
         table = table.merge(picked, on=['date', 'permno'])
+    sleeve_columns = [f'sleeve_weight_{i}' for i in range(len(factors))]
+    with_sleeve_weights = with_weight_rank and factor_combination == 'mixing' and bool(factors)
+    if with_sleeve_weights:
+        # Rank weighted Mixing: the part of each stock's weight that each factor's sleeve gave it
+        # (0 where that factor did not pick it); they add up to 'weight'
+        sleeves = positions.pivot_table(index=['date', 'permno'], columns='sleeve', values='weight',
+                                        aggfunc='sum', fill_value=0.0)
+        sleeves = sleeves.reindex(columns=range(len(factors)), fill_value=0.0)
+        sleeves.columns = sleeve_columns
+        table = table.merge(sleeves.reset_index(), on=['date', 'permno'])
     attributes = panel[['date', 'permno', 'ticker', 'security_name', 'sector_name', 'prc']
                        + list(HOLDINGS_GICS_COLUMNS) + ([LIQUIDITY_COLUMN] if with_volume else [])
                        + list(dict.fromkeys(factors))]
@@ -664,7 +676,8 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     columns = (['rebalance_date', 'rank', 'permno', 'ticker', 'name', 'sector'] + gics
                + (['picked_by'] if factor_combination == 'mixing' else []) + ['score']
                + list(dict.fromkeys(factors))
-               + (['weight_rank'] if with_weight_rank else []) + ['weight'] + (['traded'] if with_traded else [])
+               + (['weight_rank'] if with_weight_rank else []) + ['weight']
+               + (sleeve_columns if with_sleeve_weights else []) + (['traded'] if with_traded else [])
                + ['shares', 'buy_price', 'dollar_value']
                + (['dollar_volume', 'volume_share'] if with_volume else [])
                + ['period_return', 'contribution', 'delisted', 'missing_return_months'])

@@ -101,6 +101,53 @@ def test_at_top_100_percent_every_stock_is_held_and_the_factor_sets_the_weights(
     points = pd.Series({6: 5, 5: 4, 3: 3, 2: 2, 1: 1, 4: 1}, dtype=float)
     np.testing.assert_allclose(held['weight'].sort_index(), (points / points.sum()).sort_index())
     assert held.loc[4, 'weight_rank'] == 5 and held.loc[6, 'weight_rank'] == 1
+    # So Rank and Weight Rank differ for it: its Rank comes after every scored stock
+    assert held.loc[4, 'rank'] == 6 and held.loc[1, 'rank'] == held.loc[1, 'weight_rank'] == 5
+    note = rank_weight_ui.holdings_note({'use_rank_weight': True, 'top_pct': 100.0}, 'integrating')
+    assert 'its Rank comes after every scored stock' in note
+
+
+def _mixing_holdings(**hold):
+    """A one-period rank weighted Mixing backtest's holdings: f_roe ranks by permno, mom_12_1 the reverse."""
+    frames = synthetic_frames('2010-09', '2010-10', n_stocks=30, seed=5, membership=1.0)
+    t0, t1 = month_ends('2010-09', '2010-10')
+    frames.panel = frames.panel[frames.panel['date'] == t0].reset_index(drop=True)
+    frames.panel['f_roe'] = frames.panel['permno'].astype(float)
+    frames.panel['mom_12_1'] = -frames.panel['permno'].astype(float)
+    _, holdings = run_periods(frames.data(), [t0, t1], ['f_roe', 'mom_12_1'], {'f_roe': 'top', 'mom_12_1': 'top'},
+                              1000.0, 12, factor_combination='mixing', use_rank_weight=True,
+                              factor_labels={'f_roe': 'ROE', 'mom_12_1': 'Momentum'}, **hold)
+    return holdings
+
+
+def test_each_factors_part_of_the_weight_explains_mixing_top_n_turns():
+    # 2 factors holding 3 stocks: ROE gets turns 1 and 2, Momentum only turn 1.
+    # Turn 1 is worth 2 points and turn 2 is worth 1: ROE gets 3 of 5 points (60%), Momentum 2 of 5 (40%)
+    holdings = _mixing_holdings(top_n=3)
+    parts = holdings[['sleeve_weight_0', 'sleeve_weight_1']]
+    np.testing.assert_allclose(parts.sum(axis=1), holdings['weight'])
+    np.testing.assert_allclose(parts.sum(), [0.6, 0.4])
+    labels = {'f_roe': 'ROE', 'mom_12_1': 'Momentum'}
+    table = rank_weight_ui.factor_contributions(holdings, ['f_roe', 'mom_12_1'], labels)
+    assert table.to_dict('records') == [
+        {'Factor': 'ROE', 'Stocks Picked': 2, 'Weight %': pytest.approx(60.0)},
+        {'Factor': 'Momentum', 'Stocks Picked': 1, 'Weight %': pytest.approx(40.0)}]
+    shown = holdings_display_table(holdings, ['f_roe', 'mom_12_1'], {'f_roe': 'ROE', 'mom_12_1': 'Momentum'})
+    columns = list(shown.columns)
+    assert columns[columns.index('Weight %') + 1:columns.index('Weight %') + 3] == ['From ROE %', 'From Momentum %']
+    np.testing.assert_allclose(shown['From ROE %'] + shown['From Momentum %'], shown['Weight %'])
+
+
+def test_a_stock_both_factors_pick_gets_both_parts_of_its_weight():
+    # Top 100%: both sleeves hold every stock, so each stock's weight is its two parts added up
+    holdings = _mixing_holdings(top_pct=100.0)
+    assert (holdings[['sleeve_weight_0', 'sleeve_weight_1']] > 0).all().all()
+    np.testing.assert_allclose(holdings['sleeve_weight_0'] + holdings['sleeve_weight_1'], holdings['weight'])
+    np.testing.assert_allclose(holdings[['sleeve_weight_0', 'sleeve_weight_1']].sum(), [0.5, 0.5])
+    # Only rank weighted Mixing runs have the parts; others keep their holdings columns
+    partial = holdings.drop(columns='sleeve_weight_1')
+    assert rank_weight_ui.factor_contributions(partial, ['f_roe', 'mom_12_1'], {}) is None
+    assert rank_weight_ui.factor_contributions(holdings, [], {}) is None
 
 
 def test_rank_weight_without_a_factor_is_refused_at_every_hold_and_layer():
@@ -278,6 +325,14 @@ def test_a_rank_weighted_run_is_sent_shown_and_reopened_as_rank_weighted(new_ses
     for _, same_turn in holdings.groupby(rank_weight_ui.WEIGHT_RANK_HEADER):
         assert same_turn['Weight %'].nunique() == 1                       # one weight per turn
     assert holdings.groupby(rank_weight_ui.WEIGHT_RANK_HEADER)['Weight %'].first().is_monotonic_decreasing
+    # Each factor's weight contribution: 6 stocks, 3 turns each, so half the money each
+    assert f'**{rank_weight_ui.CONTRIBUTIONS_TITLE}**' in ' '.join(m.value for m in at.main.markdown)
+    factor_weights = next(df.value for df in at.main.dataframe if 'Stocks Picked' in df.value)
+    assert factor_weights['Stocks Picked'].tolist() == [3, 3]
+    np.testing.assert_allclose(factor_weights['Weight %'], [50.0, 50.0])
+    parts = [c for c in holdings.columns if c.startswith('From ')]
+    assert len(parts) == 2
+    np.testing.assert_allclose(holdings[parts].sum(axis=1), holdings['Weight %'])
 
     theirs = new_session()
     _click_main_tab(theirs, 'Results')

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from app.holdings_table import holdings_number_formats
-from app.rank_weight_ui import WEIGHT_RANK_HEADER
+from app.rank_weight_ui import WEIGHT_RANK_HEADER, sleeve_weight_headers
 from app.streamlit_config import WRDS_MILLIONS_FACTORS, WRDS_PERCENT_FACTORS
 from src.factor_risk import FACTOR_LABELS
 from src.trading_costs import has_trading_costs
@@ -135,6 +135,9 @@ def holdings_display_table(holdings: pd.DataFrame, factors: List[str], labels: D
     if 'weight_rank' in holdings.columns:     # rank weighted runs
         table[WEIGHT_RANK_HEADER] = holdings['weight_rank'].astype(int).to_numpy()
     table['Weight %'] = holdings['weight'] * 100.0
+    for column, header in sleeve_weight_headers(factors, labels).items():   # rank weighted Mixing runs
+        if column in holdings.columns:
+            table[header] = pd.to_numeric(holdings[column]).to_numpy() * 100.0
     if 'traded' in holdings.columns:          # runs with trading costs: |target - drifted weight|
         table['Traded %'] = pd.to_numeric(holdings['traded']) * 100.0
     table['Shares'] = holdings['shares']
@@ -182,6 +185,7 @@ def table_number_formats(table: pd.DataFrame, factors: List[str], labels: Dict[s
                     VOLUME_HEADER: 'dollar', VOLUME_SHARE_HEADER: '%.2f'})
     formats.update({c: '%.4f' for c in table.columns if c.endswith(' Z-Score')})
     formats.update({c: '%d' for c in table.columns if c.startswith('Rank by ')})
+    formats.update({c: '%.2f' for c in sleeve_weight_headers(factors, labels).values() if c in table.columns})
     return {c: fmt for c, fmt in formats.items() if c in table.columns}
 
 

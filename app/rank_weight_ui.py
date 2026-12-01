@@ -10,13 +10,19 @@ points and each weight is its points over the total. In Mixing with Top N the ra
 turn that picked the stock (src/wrds_engine._take_turns), not its rank in its factor.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
 
 from src.wrds_engine import holds_whole_filter
 
 RANK_WEIGHT = "Rank Weight"
 # The holdings column of the rank a weight came from (src/wrds_engine weight_rank)
 WEIGHT_RANK_HEADER = "Weight Rank"
+# Rank weighted Mixing holdings: the part of a stock's weight each factor's sleeve gave it
+SLEEVE_WEIGHT_PREFIX = "sleeve_weight_"
+CONTRIBUTIONS_TITLE = "Each factor's weight contribution"
+CONTRIBUTION_HEADERS = ("Factor", "Stocks Picked", "Weight %")
 NEEDS_FACTOR = ("Rank Weight needs at least one factor to rank the stocks by. Add a factor, or choose "
                 "Equal Weight or Market Cap Weight.")
 # Under Hold at Top 100%: every stock is held, but the factors still set the weights
@@ -70,16 +76,45 @@ def holdings_note(settings: Dict[str, Any], factor_combination: str) -> Optional
     """
     if not settings.get('use_rank_weight'):
         return None
-    if factor_combination == 'mixing' and settings.get('top_n') is not None:
+    mixing = factor_combination == 'mixing'
+    sleeves = (f" The **From …** columns show the part of each stock's weight that each factor gave it, and "
+               f"**{CONTRIBUTIONS_TITLE}** adds them up: a stock two factors picked gets both parts, so its "
+               "weight can be larger than a better-ranked stock's." if mixing else "")
+    if mixing and settings.get('top_n') is not None:
         return (f"**Rank Weight:** Rank is the stock's rank in the factor that picked it. Its weight comes "
                 f"from **{WEIGHT_RANK_HEADER}**, the turn that picked it: the factors take turns, so the stocks "
                 "picked in the same turn share a weight rank and the same weight. Of n turns, turn 1 gets n "
-                "points and the last 1; each weight is its points over the total.")
-    where = " within its factor's sleeve" if factor_combination == 'mixing' else ""
-    unscored = ("; a stock held without a score has the last weight rank"
+                "points and the last 1; each weight is its points over the total. When the factors get a "
+                "different number of turns, they give different shares of the money." + sleeves)
+    where = " within its factor's sleeve" if mixing else ""
+    unscored = (f"; a stock held without a score gets 1 point, like the last scored stock, so its "
+                f"{WEIGHT_RANK_HEADER} is that stock's rank while its Rank comes after every scored stock"
                 if _holds_whole_filter(settings) else "")
     return (f"**Rank Weight:** {WEIGHT_RANK_HEADER} is the rank the weight comes from (1 = best){where}. Of n "
-            f"ranked stocks, rank r gets n − r + 1 points, and each weight is its points over the total{unscored}.")
+            f"ranked stocks, rank r gets n − r + 1 points, and each weight is its points over the total"
+            f"{unscored}.{sleeves}")
+
+
+def sleeve_weight_headers(factors: List[str], labels: Dict[str, str]) -> Dict[str, str]:
+    """Holdings column -> display header of each factor's part of the weight ("From ROE %")."""
+    return {f"{SLEEVE_WEIGHT_PREFIX}{i}": f"From {labels.get(f, f)} %" for i, f in enumerate(factors)}
+
+
+def factor_contributions(holdings: pd.DataFrame, factors: List[str], labels: Dict[str, str]) -> Optional[pd.DataFrame]:
+    """
+    One date's weight by factor for a rank weighted Mixing run: the stocks each factor
+    picked and the weight it gave them, in percent of the portfolio (the factors add up to
+    100%). None for holdings without the sleeve weights (other runs, and runs saved before them).
+    """
+    columns = sleeve_weight_headers(factors, labels)
+    if not columns or not all(c in holdings.columns for c in columns):
+        return None
+    factor, picked, weight = CONTRIBUTION_HEADERS
+    return pd.DataFrame({
+        factor: [labels.get(f, f) for f in factors],
+        picked: [int((pd.to_numeric(holdings[c]) > 0).sum()) for c in columns],
+        weight: [float(pd.to_numeric(holdings[c]).sum()) * 100.0 for c in columns],
+    })
 
 
 def _holds_whole_filter(settings: Dict[str, Any]) -> bool:
