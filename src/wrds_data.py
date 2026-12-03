@@ -42,6 +42,8 @@ MARKET_FILE = 'market_monthly.parquet'
 WRDS_FILES = (PANEL_FILE, RETURNS_FILE, MARKET_FILE)
 # (date, permno, dollar_vol_3m), read only for jobs with a liquidity limit
 DOLLAR_VOLUME_FILE = 'dollar_volume_monthly.parquet'
+# (date, permno, ret) daily, read only for jobs with volatility targeting (src/wrds_vol_target.py)
+RETURNS_DAILY_FILE = 'returns_daily.parquet'
 
 # Panel columns besides the factors: keys, display, filters, price and weight, and the
 # four GICS names (shown in the holdings)
