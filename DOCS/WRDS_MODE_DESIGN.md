@@ -160,6 +160,42 @@ The volume, `dollar_vol_3m`, is not a panel column: it is the WRDS folder's `dol
 
 The limit is applied in the engine's rebalance loop, after selection and weighting, because the position sizes depend on the portfolio's value at t (before the rebalance's cost): each stock's position is min(weight x value, limit x volume), Mixing sleeves netted and each sleeve's row cut in the same proportion, and a stock without a positive volume gets none. There is no loop and nothing is redistributed: the money that cannot be placed is a cash holding for the period that grows at the engine's monthly rf (in the period return, the monthly returns and the drift; trading costs count only the stocks). A date where nothing is placed is all cash. A run where nothing is capped and every stock has volume is the same as without a limit. With a limit, the result has `liquidity_limit` (the limit, and per rebalance date the stocks picked, positions capped, stocks without volume and cash share, with the average and largest cash share) and the holdings have `dollar_volume` and `volume_share`. The ranked list of a run with a limit takes Held and the weights from the run's holdings, since a ranked job does not know the portfolio's value.
 
+### 2.5 Volatility targeting
+
+`vol_target` in a backtest job (`src/wrds_vol_target.py`) scales the whole stock book by one exposure k, set at each rebalance and held until the next, so the run's Rebalancing Frequency is also how often the exposure changes. A job without the field is not scaled and keeps the shape and cache key it had before. Cohort and ranked jobs never have it, and it is not combined with a liquidity limit (positions capped at k = 1 would be over the cap at k > 1). It started from the prototype `vol_target_mvp.py` on the Trello card "add vol targeting to the app", with its shortcuts fixed:
+
+| Prototype | Engine |
+|---|---|
+| the 100 stocks with the longest history (they survived: look-ahead) | the strategy's point-in-time picks at t |
+| fixed 1/N weights, rebalanced daily | the strategy's weights, buy and hold until the next rebalance |
+| missing returns filled with 0 (lowers the estimate, raises leverage) | each day uses the stocks with a return, their weights scaled up to the book's; a stock with under half the window is left out; fewer than 20 usable days: no estimate, k = 1 |
+| no leverage cap, free borrowing, cash earns nothing | k <= cap (1.0, 1.5 or 2.0); cash earns rf; a loan costs rf + a spread |
+| exposure changes every day, without trading costs | the exposure changes at rebalances; costs are charged on the scaled book's turnover |
+
+At a rebalance date t, with w the weights just bought, the book's daily return on day d is p_d = sum(w_i r_i,d) and the estimate is std(p) x sqrt(252) over the last `window_days` trading days up to and including t (ddof 1). That is exactly the prototype's sqrt(w' S w x 252), with S the window's sample covariance, without building S. With `ewma`, sigma^2 is the RiskMetrics average of p_d^2 (decay 0.94, mean 0). The estimate uses only returns known at t's close, where the engine already trades, and the exposure applies to (t, t']: a test changes every daily return after t and checks that k(t) does not change.
+
+k = min(target / estimate, cap). The portfolio is worth k x book + (1 - k) x cash at every month end, the cash (or loan) fixed in dollars at t and growing at rf_m (a loan at rf_m + spread / 12). The book's monthly returns are the engine's usual ones, so the period return is k x R_book + (1 - k) x R_cash, and at k = 1 every number is the unscaled run's. Once a loan exceeds the book, the value stays 0. The turnover at t is sum |k x target_i - drifted exposure_i|. A date with nothing to buy is all cash (k = 0).
+
+The daily returns come from the folder's `returns_daily.parquet` (date, permno, ret as float32, from 2001-06 so the first rebalance has a 252-day window), built from `prices_daily/` by `scripts/build_daily_returns.py`; the delisting row keeps its delisting return. Compounded, they match `returns_monthly` within 1e-4 on all 976k stock-months of `wrds_2026_11`.
+
+**Checked against the prototype** (`scripts/check_vol_target.py`, prints only; run 2026-12-03 on the S3 copy of the prototype's input, the root `daily_prices/`, 2010-2024, and on `wrds_2026_11`):
+
+**Parity.** The engine's estimate and exposure functions, given the prototype's choices (its 100 stocks, 1/N daily, missing returns as 0, no cap or financing), reproduce its daily returns at every target: largest difference 8.9e-16 of the largest daily return. `tests/unit/test_check_vol_target.py` checks the same on synthetic data.
+**One change at a time**, on the prototype's 100 stocks, 15% target (volatility from daily returns; return = mean daily return x 252, the prototype's measure):
+
+| Step | Realized volatility | Return | Average k |
+|---|---|---|---|
+| Prototype | 15.79% | 8.84% | 0.80x |
+| + missing returns not 0 | 15.79% | 8.84% | 0.80x |
+| + cap 2.0x | 15.79% | 8.84% | 0.80x |
+| + cash at rf, loan at rf + 50 bps | 15.79% | 9.06% | 0.80x |
+| + exposure set monthly, not daily | 17.29% | 9.60% | 0.80x |
+
+The prototype's 100 stocks have no missing return at all (377,400 of 377,400 present): picking the longest histories picks stocks that traded every day of 2010-2024, which is the look-ahead. The cap binds only at a 25% target (average k 1.33x to 1.32x). Financing adds the T-bill rate on cash at low targets and costs at high ones. Setting the exposure once a month instead of daily lets realized volatility drift 1.5-2.5 points above the target at every target.
+**The engine on the point-in-time universe** (every Russell 2000 member, equal weight, monthly, 2010-2024, 15% target, 100-day window, cap 2.0x): realized volatility 17.25% against 24.09% without targeting, CAGR 4.53% against 9.15%, average exposure 0.76x (0.22-1.46x), never at the cap. By year it is within 2 points of 15% except 2011 (20.4%), 2018 (20.0%) and 2020 (31.8%), when volatility jumped within a month.
+
+With it, the result has `vol_target` (`vol_target_summary`): the settings; per rebalance the estimate, k and whether it hit the cap; the average, smallest and largest k; the rebalances at the cap and without an estimate; the borrowing cost above rf; the realized volatility of the whole run, per calendar year and over the last 63 trading days at each month end, of the scaled portfolio and of the unscaled book (a daily buy-and-hold path built from the daily returns, cash at 0% a day, for this comparison only); and `unscaled`, the same strategy's CAGR, volatility, Sharpe, max drawdown and values at k = 1 with its own trading costs. The holdings have `exposure`, with dollar values and contributions of the scaled book.
+
 ## 3. Rebalance dates and look-ahead rules
 
 ### 3.1 Rebalance months
@@ -271,6 +307,7 @@ A WRDS job is plain JSON like a Legacy job, built by `build_wrds_job` and checke
 | `selected_sectors` | sorted GICS sector names | older jobs' sector filter; `[]` when `gics_filter` is set |
 | `gics_filter` | `{'level': 'sector', 'industry_group', 'industry' or 'sub_industry', 'codes': sorted GICS codes}` | only when set, so jobs without it keep their shape (section 2.2) |
 | `liquidity_limit` | 20, 10 or 5 (percent of daily dollar volume) | backtests only, and only with a limit, so jobs without it keep their shape (section 2.4) |
+| `vol_target` | `{'target_pct': 1-100, 'window_days': 21, 63, 100, 126 or 252, 'estimator': 'sample' or 'ewma', 'max_leverage': 1.0, 1.5 or 2.0, 'borrow_spread_bps': 0-1000}`, normalized | backtests only, only when on, never with `liquidity_limit`; compared as JSON when validated, since the key hashes JSON (63 and 63.0 differ there) (section 2.5) |
 | `cohort_pct` | number for `cohort`, else null | |
 | `rebalance_date` | `YYYY-MM` for `ranked`, else null | must be one of the run's rebalance months |
 
@@ -282,6 +319,7 @@ The key is computed by the unchanged `job_hash(job, data_version, code_version)`
 
 - `job`: the WRDS job. Its `data_mode` key means it can never equal a Legacy job.
 - `data_version`: the WRDS folder name plus the S3 ETags of the three files the engine reads, for example `wrds_2026_11|factor_panel_monthly.parquet:<etag>|returns_monthly.parquet:<etag>|market_monthly.parquet:<etag>`. A new WRDS pull goes into a new folder, so it gives new keys.
+- A job with a liquidity limit adds `|dollar_volume_monthly.parquet:<etag>` to `data_version`, and one with volatility targeting `|returns_daily.parquet:<etag>`. Other jobs' keys never depend on those files, and republishing one recomputes only the jobs that read it.
 - `code_version`: a hash of `WRDS_ENGINE_SOURCES` (the `src/wrds_*.py` modules plus the shared files they import, such as `factor_utils.py`), computed the same way as `code_version()`.
 
 ### 5.3 Where results are stored
@@ -446,11 +484,12 @@ for Mixing and Integrating, equal and cap weight, mixed directions, and `top_pct
 
 | Feature | WRDS mode |
 |---|---|
-| Sidebar | WRDS only (no data source switch since PR #87). **Rebalancing**: Semi-annual, Quarterly (default), Monthly; ESG filter; weighting; Hold; factor combination; the GICS filter; the liquidity limit; the period (2002-2026, with a caption naming the rebalances and the last period end); initial AUM. There is no Delisting Strategy and no **Run backtests in AWS Lambda** switch. |
+| Sidebar | WRDS only (no data source switch since PR #87). **Rebalancing**: Semi-annual, Quarterly (default), Monthly; ESG filter; weighting; Hold; factor combination; the GICS filter; the liquidity limit; volatility targeting (off by default; section 2.5); the period (2002-2026, with a caption naming the rebalances and the last period end); initial AUM. There is no Delisting Strategy and no **Run backtests in AWS Lambda** switch. |
 | Analysis tab | The WRDS factor list (section 2). There is no Load Market Data. The caption says the backtest runs in AWS Lambda on the WRDS data. Run Portfolio Analysis sends a WRDS job. |
 | Results tab | Legacy's sections, order, titles, widgets, tables and charts, drawn by Legacy's own render functions in `app/components/results_tab.py` with the WRDS result passed in the shape they expect (`app/components/wrds_results.py`, `app/wrds_tables.py`). Those functions take optional names (benchmarks, periods) and a date axis whose defaults give Legacy's output unchanged. Only the names that must differ do: "Period" for "Year", "Quarterly" for "Yearly", IWM / IWO (Growth) / IWN (Value) for Legacy's indices. |
 | Results header | Legacy's captions in Legacy's order, plus **Data Source:** WRDS with the frequency, number of rebalances, first and last rebalance date. **Delisting Strategy:** CRSP delisting returns included, then the risk-free rate until the next rebalance. How it was computed and the Analysis ID. |
 | Performance Summary | Legacy's four tiles: final value, total return, CAGR over calendar years (n / k), Cumulative Outperformance (its tooltip names IWM). Legacy's "Delisted positions encountered" caption, then captions only for WRDS counts that are not zero: stock-months without a return, filled risk-free months, rebalance dates with nothing to buy. |
+| Volatility Targeting | Only for runs with it, under Performance Summary (`app/vol_target_ui.py`): a **Volatility Target** header caption; tiles (realized volatility against the target and without targeting, average exposure, rebalances at the cap, borrowing cost); a with/without table (CAGR, volatility, Sharpe, max drawdown, final value); a chart (`Visualizations/vol_target_plot.py`) of two panels on one date axis, volatility above and the exposure below, never two y scales on one panel; the realized volatility by year and the exposure at each rebalance in expanders. The holdings add **Exposure**. Runs without it look exactly as before. |
 | Holdings and Ranks | Legacy's picker (**Rebalance date**, newest by default, remembered per run), caption and table; only that date is read from the holdings Parquet (section 5.5). Legacy's columns, order and units (Rank, Ticker, Name, Sector, Picked By, Score, factor values, Weight %, Shares, Buy Price, Dollar Value, Period Return %, Contribution %, Delisted), then PERMNO and Months Without Return. Factor values use the WRDS display names: rates and returns in percent with a " %" header (like Legacy's "... %" columns), market cap in $M, other ratios as stored. CSV download of the date. |
 | Ranked stocks | In an expander under the holdings table, **Rank every stock on this date** sends a `ranked` job for the picked date (decision 2). The holdings table's order, names and units: Rank (by composite score), Ticker, Name, Sector, Held, Score, per factor its value, z-score and (Mixing) own rank, then Weight %, Price, PERMNO. Cached by hash; CSV download. |
 | Portfolio Growth Over Time | Legacy's growth chart (`plot_portfolio_growth`: colors, line styles, markers, legend, axis and hover formats) on a date axis with a tick per year and the date on hover; series of more than 60 points (monthly runs) are drawn without markers, which Legacy's yearly charts never reach. With "IWM (ETF, total return)", "Value: IWN (ETF, total return)" and "Growth: IWO (ETF, total return)". Below it, the one WRDS addition: each period's return (portfolio bars, the IWM line in Legacy's benchmark style, `Visualizations/wrds_plots.py`). No drawdown chart: max drawdown is in the statistics, as in Legacy. |
@@ -485,6 +524,8 @@ The WRDS test files in `tests/unit/` (there is no data source switch to test sin
 | `test_wrds_monthly_returns.py` | each month's return inside a holding period, after the rebalance's trading cost, compounding to the period's return |
 | `test_wrds_hold.py` | how many stocks are held: top X% of scored stocks, top N (in Mixing, N in total), 100% of the filter; the job fields keep the default's cache key |
 | `test_wrds_liquidity.py` | the dollar volume file and the cap on each position for jobs with a liquidity limit |
+| `test_wrds_vol_target.py` | volatility targeting: the daily returns file and its script; the estimate (= the prototype's w' S w, and its daily loop on complete data), EWMA, missing returns, the exposure, k x book + cash or loan per period, k = 1 equal to the plain run, no look-ahead, costs on the scaled book; the job field, the cache key and loading the file once in the Lambda |
+| `test_vol_target_app.py` | volatility targeting in the app: the sidebar (off by default, never with a liquidity limit), a run's section and chart, reopening its ID, strategy files, Compare and the calculation preview |
 | `test_wrds_gics.py` | the GICS hierarchy tables, the filter at each of the four levels, stocks without GICS, older jobs with `selected_sectors` |
 | `test_wrds_jobs.py` | building and validating WRDS jobs; unknown factor or frequency rejected; the cache keys of both modes |
 | `test_wrds_service.py` | loading the WRDS data from a local folder and a fake S3, running jobs, the holdings Parquet and the handler's routing |

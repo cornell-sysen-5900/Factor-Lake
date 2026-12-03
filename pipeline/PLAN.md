@@ -728,6 +728,12 @@ wrds_2026_11 the file was built after the upload from the folder's S3 `prices_da
 `scripts/build_dollar_volume.py`, which only adds that file. At the next refresh, s08 should export it directly with
 the other outputs (and the dictionary should document it), so the script can be retired.
 
+**returns_daily.parquet (not exported by s08 yet).** The app's volatility targeting reads
+`wrds_YYYY_MM/returns_daily.parquet`: (date, permno, ret as float32), every stock's daily return from 2001-06 (13
+months before the panel's first month), the delisting return on CRSP's delisting row, no row for a missing return
+(`src/wrds_vol_target.read_daily_returns`). For wrds_2026_11 it is built from the folder's S3 `prices_daily/` by
+`scripts/build_daily_returns.py`, which only adds that file. At the next refresh s08 should export it too.
+
 **Checks:** every file reads back with its source's row count (FAIL); no duplicate keys in any file (FAIL);
 permno int32 and dates datetime64[ns] (FAIL); every output column is in DATA_DICTIONARY.md and every column there
 is in the outputs, read from the written files (FAIL); every output column has a column_stats row and the

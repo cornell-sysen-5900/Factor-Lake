@@ -23,6 +23,7 @@ from src.wrds_engine import (
 )
 from src.wrds_gics import describe_gics_filter, job_gics_filter, level_label, level_names
 from src.wrds_liquidity import LIQUIDITY_COLUMN, describe_liquidity_limit, job_liquidity_limit
+from src.wrds_vol_target import job_vol_target
 
 
 def build_calculation_preview(settings: Dict[str, Any], factors: List[str],
@@ -262,6 +263,15 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
                   "R_net(t') = R(t') - c(t) * (1 + R(t')); V(t') = V(t) * (1 + R_net(t'))"]
     else:
         lines.append("V(t') = V(t) * (1 + R(t'))")
+    vt = job_vol_target(job.get("vol_target"))
+    if vt:
+        estimator = ("EWMA (decay 0.94) of" if vt["estimator"] == "ewma" else "sample std of")
+        lines += [f"sigma(t) = {estimator} sum(W_i(t) * r_i,d) over the last {vt['window_days']} trading days to t, "
+                  "x sqrt(252)  [daily returns; a stock without a return that day moves like the rest]",
+                  f"k(t) = min({vt['target_pct']:g}% / sigma(t), {vt['max_leverage']:.1f})  "
+                  "[no estimate: k = 1]",
+                  "R_vt(t') = k(t) * R(t') + (1 - k(t)) * C(t')  [C: cash at rf; for k > 1 a loan at rf + "
+                  f"{vt['borrow_spread_bps']:g} bps a year]"]
     lines += [f"V({months[0]}) = ${aum:,.2f}",
               f"Benchmark = {BENCHMARK_LABELS['benchmark']}; also {BENCHMARK_LABELS['growth']} and "
               f"{BENCHMARK_LABELS['value']}, over the same periods",
@@ -292,6 +302,15 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
     ]
     if whole and not factors:          # a run holding the whole filter without factors scores nothing
         steps = [s for s in steps if s[0] != "Normalize each selected factor"]
+    if vt:
+        how = 'EWMA, recent days weighing most' if vt['estimator'] == 'ewma' else 'sample standard deviation'
+        steps.append(("Target the volatility",
+                      f"At each rebalance, estimate the new portfolio's annual volatility from its stocks' daily "
+                      f"returns over the last {vt['window_days']} trading days up to t ({how}). Put k = target / "
+                      "estimate of the portfolio's value in the stocks, with their weights "
+                      f"unchanged, and at most {vt['max_leverage']:.1f}x. The rest earns the risk-free rate as "
+                      f"cash, or above 1.0x is borrowed at the risk-free rate plus {vt['borrow_spread_bps']:g} bps "
+                      "a year. k is held until the next rebalance; only returns known at t are used."))
     if cost_bps > 0:
         steps.append(("Apply trading costs",
                       f"At each rebalance, charge {cost_bps:g} bps on the turnover: the sum of |target weight − "

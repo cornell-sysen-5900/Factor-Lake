@@ -18,6 +18,9 @@ then decoded with only the needed columns, the same way from a local folder and 
 Only for backtests with a liquidity limit, dollar_volume_monthly.parquet gives each stock's
 month-end average daily dollar volume (read_s3_dollar_volume). It is built from the folder's
 prices_daily/ by scripts/build_dollar_volume.py (src/wrds_liquidity.read_dollar_volume).
+Only for backtests with volatility targeting, returns_daily.parquet gives every stock's daily
+return (read_s3_daily_returns), built from prices_daily/ by scripts/build_daily_returns.py
+(src/wrds_vol_target.py).
 """
 
 import io
@@ -31,6 +34,7 @@ import pandas as pd
 
 from .wrds_factors import WRDS_FACTOR_COLUMNS
 from .wrds_liquidity import LIQUIDITY_COLUMN
+from .wrds_vol_target import DAILY_RETURN_COLUMNS, DailyReturns
 
 # Folder of the WRDS pull under the S3 data prefix (override with FACTOR_LAKE_WRDS_DIR)
 DEFAULT_WRDS_DIR = 'wrds_2026_11'
@@ -42,6 +46,8 @@ MARKET_FILE = 'market_monthly.parquet'
 WRDS_FILES = (PANEL_FILE, RETURNS_FILE, MARKET_FILE)
 # (date, permno, dollar_vol_3m), read only for jobs with a liquidity limit
 DOLLAR_VOLUME_FILE = 'dollar_volume_monthly.parquet'
+# (date, permno, ret) daily, read only for jobs with volatility targeting (src/wrds_vol_target.py)
+RETURNS_DAILY_FILE = 'returns_daily.parquet'
 
 # Panel columns besides the factors: keys, display, filters, price and weight, and the
 # four GICS names (shown in the holdings)
@@ -70,6 +76,8 @@ class WrdsData:
     month ends; columns: permnos), so a holding period's returns are one slice.
     dollar_volume, set only once a job with a liquidity limit needs it, is each stock's
     average daily dollar volume indexed by (date, permno) (src/wrds_liquidity.py).
+    daily_returns, set only once a job with volatility targeting needs it, is every stock's
+    daily returns (src/wrds_vol_target.DailyReturns).
     """
     panel: pd.DataFrame
     months: pd.DatetimeIndex
@@ -78,6 +86,7 @@ class WrdsData:
     delisted: np.ndarray
     market: pd.DataFrame
     dollar_volume: Optional[pd.Series] = None
+    daily_returns: Optional[DailyReturns] = None
     _month_dates: Dict[str, pd.Timestamp] = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -149,3 +158,10 @@ def read_s3_dollar_volume(manager, data_dir: Optional[str] = None) -> pd.Series:
     data_dir = data_dir or wrds_dir()
     body = io.BytesIO(manager.read_bytes(f'{data_dir}/{DOLLAR_VOLUME_FILE}'))
     return dollar_volume_series(pd.read_parquet(body, columns=['date', 'permno', LIQUIDITY_COLUMN]))
+
+
+def read_s3_daily_returns(manager, data_dir: Optional[str] = None) -> DailyReturns:
+    """Every stock's daily returns from <data_dir>/returns_daily.parquet, as a days x permnos matrix."""
+    data_dir = data_dir or wrds_dir()
+    body = io.BytesIO(manager.read_bytes(f'{data_dir}/{RETURNS_DAILY_FILE}'))
+    return DailyReturns.build(pd.read_parquet(body, columns=list(DAILY_RETURN_COLUMNS)))

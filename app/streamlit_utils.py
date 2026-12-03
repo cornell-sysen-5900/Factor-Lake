@@ -555,6 +555,8 @@ def open_saved_analysis(text: str) -> Dict[str, Any]:
     limit = {'liquidity_limit': job['liquidity_limit']} if job.get('liquidity_limit') is not None else {}
     # Rank weighted WRDS jobs only (equal and market cap weighted jobs have no use_rank_weight)
     weighting = {'use_rank_weight': True} if job.get('use_rank_weight') else {}
+    # WRDS jobs with volatility targeting only
+    vol_target = {'vol_target': job['vol_target']} if job.get('vol_target') is not None else {}
     factor_labels = [job['factor_labels'].get(f, f) for f in job['factors']]
     run_id = st.session_state.next_run_id
     compute = {'hash': saved['id'], 'opened': True, 'cached': True,
@@ -571,7 +573,7 @@ def open_saved_analysis(text: str) -> Dict[str, Any]:
             'settings': {'data_mode': 'wrds', **{k: job[k] for k in (
                 'frequency', 'start_year', 'end_year', 'initial_aum', 'use_market_cap_weight',
                 'factor_combination', 'restrict_fossil_fuels', 'selected_sectors')}, **gics, **hold, **limit,
-                         **weighting, **costs},
+                         **weighting, **vol_target, **costs},
             'universe': {'restrict_fossil_fuels': job['restrict_fossil_fuels'],
                          'selected_sectors': list(job['selected_sectors']), **gics},
             'calculation_preview': wrds_preview(job),
