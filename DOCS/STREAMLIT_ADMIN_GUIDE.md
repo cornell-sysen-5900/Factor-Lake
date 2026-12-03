@@ -46,7 +46,7 @@ If the app did not redeploy, read its logs in Streamlit Cloud for import, depend
 
 No keys or account IDs belong in the repo or in these docs. `.env` and `.streamlit/secrets.toml` stay on your
 computer. The app's secrets are in Streamlit Cloud and the workflows' secrets and variables in GitHub Actions;
-[Deployment](DEPLOYMENT.md#step-1-prepare-the-secrets) lists each one.
+[Deployment](DEPLOYMENT.md#1-prepare-the-secrets) lists each one.
 
 - **Keep the two keys apart.** The app's key cannot write to S3; the GitHub Actions key can do more.
 - **To rotate a key**, create the new one in AWS and replace it in Streamlit Cloud or GitHub. Check it (the
