@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-skin="{{ skin or 'terminal' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}Factor-Lake Interface 2.0{% endblock %}</title>
+<link rel="stylesheet" href="{{ url('/static/theme.css') }}">
+<script>
+  (function() {
+    var q = new URLSearchParams(location.search).get("skin"), s = null;
+    try { s = localStorage.getItem("skin"); } catch (e) {}
+    var k = (q === "modern" || q === "terminal") ? q : (s === "modern" || s === "terminal") ? s : "terminal";
+    document.documentElement.setAttribute("data-skin", k);
+    document.cookie = "fl_skin=" + k + ";path=/;SameSite=Lax";
+  })();
+  function setSkin(k) {
+    document.documentElement.setAttribute("data-skin", k);
+    try { localStorage.setItem("skin", k); } catch (e) {}
+    document.cookie = "fl_skin=" + k + ";path=/;SameSite=Lax";
+    document.querySelectorAll("[data-skin-btn]").forEach(function(b) {
+      b.classList.toggle("on", b.dataset.skinBtn === k);
+    });
+  }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+</head>
+<body>
+<div class="status">
+  <span>FACTOR-LAKE 2.0</span>
+  <span>MODE: WRDS (LAMBDA)</span>
+  <span id="st">{{ run_count }} SAVED RUN(S) · READY</span>
+</div>
+
+<div class="shell">
+  {% include "partials/sidebar.html" %}
+  <main>
+    <div class="top">
+      <div>
+        <h1>Factor-Lake Portfolio Analysis</h1>
+        <div class="sub">WRDS point-in-time backtests · Saved Legacy analyses remain viewable by ID</div>
+      </div>
+      <div class="seg" role="group" aria-label="Skin">
+        <button type="button" data-skin-btn="modern" onclick="setSkin('modern')">Modern</button>
+        <button type="button" data-skin-btn="terminal" onclick="setSkin('terminal')" class="on">Terminal</button>
+      </div>
+    </div>
+
+    <nav class="tabs" aria-label="Main tabs">
+      {% for t in tabs %}
+      <a href="{{ t.href }}" data-f="F{{ loop.index }}" class="{{ 'on' if t.name == active else '' }}">{{ t.name }}</a>
+      {% endfor %}
+    </nav>
+
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+{% block runbar %}{% endblock %}
+<script>setSkin(document.documentElement.getAttribute("data-skin"));</script>
+</body>
+</html>

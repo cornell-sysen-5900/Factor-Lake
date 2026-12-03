@@ -1,0 +1,205 @@
+"""
+Strict allowlist validation and WRDS Lambda job construction.
+
+Produces request payloads identical to `src/wrds_jobs.build_wrds_job`
+(verified byte-for-byte in `tests/test_parity.py`).
+"""
+
+import math
+import re
+from typing import Any, Dict, List, Optional
+
+from fl_web import catalog
+
+_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class ValidationError(ValueError):
+    """Raised when a user request fails allowlist or range validation."""
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def holds_whole_filter(top_pct: Optional[float], top_n: Optional[int]) -> bool:
+    return top_n is None and top_pct is not None and float(top_pct) >= 100.0
+
+
+def validate_gics_filter(gics_filter: Any) -> Dict[str, Any]:
+    if not isinstance(gics_filter, dict) or set(gics_filter) != {"level", "codes"}:
+        raise ValidationError("gics_filter must contain exactly 'level' and 'codes'.")
+    level = gics_filter["level"]
+    if level not in catalog.GICS_LEVEL_ORDER:
+        raise ValidationError(f"Unsupported GICS level: {level!r}.")
+    raw_codes = gics_filter["codes"]
+    if not isinstance(raw_codes, list) or not raw_codes:
+        raise ValidationError("gics_filter.codes must be a non-empty list of valid GICS codes.")
+    allowed = catalog.GICS_TABLES[level]
+    codes: List[int] = []
+    for c in raw_codes:
+        if isinstance(c, bool) or not isinstance(c, int) or c not in allowed:
+            raise ValidationError(f"Unknown GICS {level} code: {c!r}.")
+        codes.append(c)
+    return {"level": level, "codes": sorted(set(codes))}
+
+
+def validate_and_build_wrds_job(
+    *,
+    kind: str = "backtest",
+    factors: List[str],
+    factor_directions: Dict[str, str],
+    frequency: str = catalog.WRDS_DEFAULT_FREQUENCY,
+    start_year: int = catalog.WRDS_FIRST_YEAR,
+    end_year: int = catalog.WRDS_LAST_YEAR,
+    initial_aum: float = 1000.0,
+    use_market_cap_weight: bool = False,
+    factor_combination: str = "mixing",
+    restrict_fossil_fuels: bool = False,
+    selected_sectors: Optional[List[str]] = None,
+    gics_filter: Optional[Dict[str, Any]] = None,
+    top_pct: Optional[float] = catalog.DEFAULT_TOP_PCT,
+    top_n: Optional[int] = None,
+    trading_cost_bps: float = 0.0,
+    liquidity_limit: Optional[float] = None,
+    cohort_pct: Optional[float] = None,
+    rebalance_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Validates every field against strict allowlists and returns the exact WRDS
+    Lambda job JSON matching `src/wrds_jobs.build_wrds_job`.
+    """
+    if kind not in ("backtest", "cohort", "ranked"):
+        raise ValidationError(f"Unsupported job kind: {kind!r}.")
+    if frequency not in catalog.WRDS_FREQUENCIES:
+        raise ValidationError(f"Unsupported frequency: {frequency!r}.")
+    if factor_combination not in catalog.FACTOR_COMBINATIONS:
+        raise ValidationError(f"Unsupported factor combination: {factor_combination!r}.")
+
+    if isinstance(start_year, bool) or not isinstance(start_year, int):
+        raise ValidationError("start_year must be an integer.")
+    if isinstance(end_year, bool) or not isinstance(end_year, int):
+        raise ValidationError("end_year must be an integer.")
+    if not (catalog.WRDS_FIRST_YEAR <= start_year <= catalog.WRDS_LAST_YEAR):
+        raise ValidationError(f"start_year must be between {catalog.WRDS_FIRST_YEAR} and {catalog.WRDS_LAST_YEAR}.")
+    if not (catalog.WRDS_FIRST_YEAR <= end_year <= catalog.WRDS_LAST_YEAR):
+        raise ValidationError(f"end_year must be between {catalog.WRDS_FIRST_YEAR} and {catalog.WRDS_LAST_YEAR}.")
+    if start_year > end_year:
+        raise ValidationError("start_year must not exceed end_year.")
+
+    if not _is_number(initial_aum) or float(initial_aum) <= 0 or float(initial_aum) > 1_000_000_000.0:
+        raise ValidationError("initial_aum must be greater than $0 and at most $1,000,000,000.")
+
+    if not isinstance(use_market_cap_weight, bool) or not isinstance(restrict_fossil_fuels, bool):
+        raise ValidationError("Boolean flags must be true or false.")
+
+    # Hold size rules
+    effective_top_n = top_n if kind != "cohort" else None
+    effective_top_pct: Optional[float] = catalog.DEFAULT_TOP_PCT if kind == "cohort" else top_pct
+    if effective_top_n is not None:
+        if isinstance(effective_top_n, bool) or not isinstance(effective_top_n, int) or effective_top_n < 1:
+            raise ValidationError("top_n must be a whole number >= 1.")
+        effective_top_pct = None
+    else:
+        if effective_top_pct is None:
+            effective_top_pct = catalog.DEFAULT_TOP_PCT
+        if not _is_number(effective_top_pct) or not (0.0 < float(effective_top_pct) <= 100.0):
+            raise ValidationError("top_pct must be above 0 and at most 100.")
+        effective_top_pct = float(effective_top_pct)
+
+    # Factors allowlist (accepts either WRDS column names or UI display labels)
+    if not isinstance(factors, list):
+        raise ValidationError("factors must be a list.")
+    resolved_cols: List[str] = []
+    resolved_dirs: Dict[str, str] = {}
+    resolved_labels: Dict[str, str] = {}
+    for item in factors:
+        if item in catalog.WRDS_FACTOR_METADATA:
+            col = catalog.WRDS_FACTOR_METADATA[item]["column"]
+            label = item
+            direction = factor_directions.get(item, factor_directions.get(col, "top"))
+        elif item in catalog.COLUMN_TO_LABEL:
+            col = item
+            label = catalog.COLUMN_TO_LABEL[item]
+            direction = factor_directions.get(col, factor_directions.get(label, "top"))
+        else:
+            raise ValidationError(f"Unsupported WRDS factor: {item!r}.")
+        if col in resolved_dirs:
+            raise ValidationError(f"Duplicate factor: {label!r}.")
+        if direction not in ("top", "bottom"):
+            raise ValidationError(f"Invalid direction for {label}: {direction!r}.")
+        resolved_cols.append(col)
+        resolved_dirs[col] = direction
+        resolved_labels[col] = label
+
+    if not resolved_cols and (kind == "cohort" or not holds_whole_filter(effective_top_pct, effective_top_n)):
+        raise ValidationError("Select at least one factor (unless holding 100% of the filter).")
+
+    # Sectors / GICS filter
+    norm_sectors: List[str] = []
+    if selected_sectors:
+        for sec in selected_sectors:
+            if sec not in catalog.WRDS_SECTORS:
+                raise ValidationError(f"Unsupported WRDS sector: {sec!r}.")
+        norm_sectors = sorted(set(selected_sectors))
+
+    norm_gics: Optional[Dict[str, Any]] = None
+    if gics_filter is not None:
+        norm_gics = validate_gics_filter(gics_filter)
+        if norm_sectors:
+            raise ValidationError("Specify either gics_filter or selected_sectors, not both.")
+
+    # Trading cost
+    if not _is_number(trading_cost_bps) or not (0.0 <= float(trading_cost_bps) <= catalog.MAX_TRADING_COST_BPS):
+        raise ValidationError(f"trading_cost_bps must be between 0 and {catalog.MAX_TRADING_COST_BPS}.")
+
+    # Liquidity limit
+    norm_liquidity: Optional[float] = None
+    if liquidity_limit is not None:
+        if not _is_number(liquidity_limit) or float(liquidity_limit) not in catalog.LIQUIDITY_LIMITS:
+            raise ValidationError(f"liquidity_limit must be one of {catalog.LIQUIDITY_LIMITS} or omitted.")
+        if kind != "backtest":
+            raise ValidationError("liquidity_limit is only valid for backtest jobs.")
+        norm_liquidity = float(liquidity_limit)
+
+    # Cohort / Ranked specifics
+    norm_cohort: Optional[float] = None
+    if kind == "cohort":
+        if not _is_number(cohort_pct) or not (0.0 < float(cohort_pct) <= 50.0):
+            raise ValidationError("cohort_pct must be above 0 and at most 50.")
+        norm_cohort = float(cohort_pct)
+
+    norm_rebal: Optional[str] = None
+    if kind == "ranked":
+        if not isinstance(rebalance_date, str) or not _MONTH_RE.match(rebalance_date):
+            raise ValidationError("rebalance_date must be formatted as YYYY-MM.")
+        norm_rebal = rebalance_date
+
+    job: Dict[str, Any] = {
+        "kind": kind,
+        "data_mode": "wrds",
+        "wrds_job_version": catalog.WRDS_JOB_VERSION,
+        "factors": resolved_cols,
+        "factor_directions": resolved_dirs,
+        "factor_labels": resolved_labels,
+        "frequency": frequency,
+        "start_year": start_year,
+        "end_year": end_year,
+        "initial_aum": float(initial_aum),
+        "top_pct": effective_top_pct,
+        "use_market_cap_weight": use_market_cap_weight,
+        "factor_combination": factor_combination,
+        "restrict_fossil_fuels": restrict_fossil_fuels,
+        "selected_sectors": norm_sectors,
+        "cohort_pct": norm_cohort,
+        "rebalance_date": norm_rebal,
+    }
+    if norm_gics is not None:
+        job["gics_filter"] = norm_gics
+    if effective_top_n is not None:
+        job["top_n"] = effective_top_n
+    if norm_liquidity is not None:
+        job["liquidity_limit"] = norm_liquidity
+    if kind != "ranked" and float(trading_cost_bps) > 0:
+        job["trading_cost_bps"] = float(trading_cost_bps)
+    return job

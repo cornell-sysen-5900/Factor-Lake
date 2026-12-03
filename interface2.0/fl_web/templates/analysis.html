@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="top" style="margin-bottom:10px">
+  <div class="act">
+    <button type="button" class="btn sm"
+            hx-post="{{ url('/partials/clear') }}"
+            hx-target="#run-status-slot"
+            hx-swap="innerHTML">Clear Parameters</button>
+    <a href="{{ url('/strategy/export') }}" class="btn sm">Export Strategy JSON</a>
+  </div>
+</div>
+
+<div id="run-status-slot"></div>
+
+{% include "partials/factors.html" %}
+
+<details class="exp" style="margin-top:14px">
+  <summary>Run Name, Notes &amp; Strategy JSON Import</summary>
+  <div class="exp-body" style="padding-top:10px">
+    <div class="grid-2">
+      <form id="run-meta-form">
+        <label class="hint" for="next_run_name">Run Name (optional)</label>
+        <input type="text" id="next_run_name" name="next_run_name" maxlength="100"
+               value="{{ st.next_run_name }}" placeholder="e.g. WRDS Quarterly Quality+Mom">
+        <label class="hint" for="next_run_note" style="display:block;margin-top:6px">Notes</label>
+        <textarea id="next_run_note" name="next_run_note" rows="2" maxlength="1000"
+                  placeholder="Optional strategy notes">{{ st.next_run_note }}</textarea>
+      </form>
+      <div>
+        <label class="hint" for="strategy_file">Import WRDS Strategy JSON (max 64 KB)</label>
+        <div class="act" style="margin-top:6px">
+          <input type="file" id="strategy_file" accept=".json" style="flex:1">
+          <button type="button" class="btn sm pri" onclick="importStrategyFile()">Import</button>
+        </div>
+        <div id="import-msg" style="margin-top:6px"></div>
+        <script>
+          function importStrategyFile() {
+            var el = document.getElementById("strategy_file");
+            if (!el || !el.files || !el.files.length) return;
+            var reader = new FileReader();
+            reader.onload = function() {
+              fetch("{{ url('/strategy/import') }}", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: reader.result
+              }).then(function(r) {
+                var redir = r.headers.get("HX-Redirect");
+                if (redir) { location.href = redir; return ""; }
+                return r.text();
+              }).then(function(t) {
+                if (t) document.getElementById("import-msg").innerHTML = t;
+              });
+            };
+            reader.readAsText(el.files[0]);
+          }
+        </script>
+      </div>
+    </div>
+  </div>
+</details>
+{% endblock %}
+
+{% block runbar %}
+{% include "partials/runbar.html" %}
+{% endblock %}

@@ -1,0 +1,36 @@
+<div class="card"
+     {% if run.status in ('queued', 'running') %}
+     hx-get="{{ url('/runs/' ~ run.run_id) }}"
+     hx-trigger="every 2s"
+     hx-swap="outerHTML"
+     {% endif %}>
+  <div class="top">
+    <strong>Run {{ run.run_id }} — {{ run.status | upper }}</strong>
+    <span class="hint">Stage: {{ run.stage }}</span>
+  </div>
+
+  <div class="stages">
+    {% for s in stages %}
+    {% set idx = loop.index0 %}
+    <span class="stage {{ 'done' if run.stage_index > idx else 'active' if run.stage_index == idx and run.status in ('queued', 'running') else '' }}">
+      {{ loop.index }}. {{ s }}
+    </span>
+    {% endfor %}
+  </div>
+
+  {% if run.status in ('failed', 'timeout') %}
+  <div class="alert err" style="margin-top:8px">{{ run.error }}</div>
+  <button type="button" class="btn sm pri"
+          hx-post="{{ url('/runs/' ~ run.run_id ~ '/rerun') }}"
+          hx-target="closest .card"
+          hx-swap="outerHTML">
+    Re-run Strategy
+  </button>
+  {% elif run.status == 'completed' %}
+  <div class="alert ok" style="margin-top:8px">
+    Run complete. <a href="{{ url('/results?run_id=' ~ run.run_id) }}">Open Results</a>
+  </div>
+  {% elif run.status in ('queued', 'running') %}
+  <div class="hint">Polling every 2 seconds until backtest completes…</div>
+  {% endif %}
+</div>

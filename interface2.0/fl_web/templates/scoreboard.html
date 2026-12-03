@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="top" style="margin-bottom:10px">
+  <div>
+    <h2 style="margin:0">Scoreboard</h2>
+    <div class="hint">Ranked from S3 object metadata scores and completed runs in this session.</div>
+  </div>
+  <form action="{{ url('/scoreboard') }}" method="get" class="act">
+    <label class="hint" for="rank_by">Rank by:</label>
+    <select id="rank_by" name="rank_by" onchange="this.form.submit()" style="width:auto">
+      {% for opt in ('sharpe', 'cagr', 'max_drawdown', 'win_rate') %}
+      <option value="{{ opt }}" {% if opt == rank_by %}selected{% endif %}>{{ opt | upper }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+
+{% if not entries %}
+<div class="alert info">No scored analyses found yet. Run a strategy in <a href="{{ url('/') }}">F1 Analysis</a>.</div>
+{% else %}
+<div class="card" style="padding:0">
+  <div class="scroll-x">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th>Rank</th><th>Summary</th><th>Mode</th><th>Sharpe</th><th>CAGR</th><th>Max DD</th><th>Win Rate</th><th>ID</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        {% set m = (e.get('scores') or {}).get('metrics') or {} %}
+        <tr>
+          <td>#{{ loop.index }}</td>
+          <td style="text-align:left">{{ e.summary or 'Analysis' }}</td>
+          <td>{{ ((e.get('scores') or {}).get('mode') or 'wrds') | upper }}</td>
+          <td>{{ '{:.3f}'.format(m.sharpe) if m.get('sharpe') is not none else '—' }}</td>
+          <td>{{ '{:.2%}'.format(m.cagr) if m.get('cagr') is not none else '—' }}</td>
+          <td>{{ '{:.2%}'.format(m.max_drawdown) if m.get('max_drawdown') is not none else '—' }}</td>
+          <td>{{ '{:.1%}'.format(m.win_rate) if m.get('win_rate') is not none else '—' }}</td>
+          <td class="mono">{{ e.analysis_id[:10] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

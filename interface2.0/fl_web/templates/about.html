@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2 style="margin-top:0">About Factor-Lake Interface 2.0</h2>
+
+<div class="card">
+  <p>
+    Factor-Lake Interface 2.0 is a lightweight, serverless FastAPI + Jinja2 + HTMX interface for the
+    Cornell SYSEN 5900 WRDS quantitative portfolio backtesting platform.
+  </p>
+  <ul style="padding-left:18px">
+    <li><strong>WRDS-only new runs:</strong> 40 point-in-time factors across 8 groups, Semi-annual / Quarterly / Monthly rebalancing, Hold size (Top X% / Top N / 100%), 4-level GICS filters, Liquidity limits (20% / 10% / 5% ADV), and Fama-French 5-Factor + Momentum Factor Risk.</li>
+    <li><strong>Read-only Legacy support:</strong> Older Legacy saved analyses can still be opened and compared by their 64-character S3 analysis ID.</li>
+    <li><strong>Server-rendered SVG &amp; dual skins:</strong> Terminal (Bloomberg-style default) and Modern (Cornell red, light/dark adaptive) with zero JavaScript charting libraries.</li>
+  </ul>
+</div>
+
+<h2>WRDS Factor Catalog ({{ factors | length }} Factors)</h2>
+<div class="card" style="padding:0">
+  <div class="scroll-x scroll-y">
+    <table class="dense">
+      <thead><tr><th>Factor</th><th>Group</th><th>Column</th><th>Default</th><th>Description</th></tr></thead>
+      <tbody>
+        {% for f in factors %}
+        <tr>
+          <td><strong>{{ f.name }}</strong></td>
+          <td>{{ f.group }}</td>
+          <td class="mono">{{ f.column }}</td>
+          <td>{{ 'Higher' if f.higher_is_better else 'Lower' }}</td>
+          <td style="text-align:left;white-space:normal">{{ f.tooltip }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

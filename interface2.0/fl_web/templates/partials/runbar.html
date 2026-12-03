@@ -1,0 +1,21 @@
+<div id="runbar-panel"
+     class="runbar"
+     hx-trigger="runbar-refresh from:body"
+     hx-get="{{ url('/partials/runbar') }}"
+     hx-target="this"
+     hx-swap="outerHTML">
+  <span class="hint" id="runbar-reason">{{ run_reason }}</span>
+  <div class="act">
+    <span class="htmx-indicator" id="run-spinner">submitting…</span>
+    <button type="button"
+            class="btn pri"
+            {% if not can_run %}disabled title="{{ run_reason }}"{% endif %}
+            hx-post="{{ url('/runs') }}"
+            hx-include="#run-meta-form"
+            hx-target="#run-status-slot"
+            hx-swap="innerHTML"
+            hx-indicator="#run-spinner">
+      Run Portfolio Analysis
+    </button>
+  </div>
+</div>

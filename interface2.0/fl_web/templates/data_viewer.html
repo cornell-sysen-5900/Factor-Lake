@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2 style="margin-top:0">Data Viewer (Gated WRDS Preview)</h2>
+<div class="hint" style="margin-bottom:10px">
+  Fetches up to 10 bounded WRDS sample rows (each a different company) from the existing backtest Lambda
+  using the active sidebar GICS filter. No CSV download is offered.
+</div>
+
+<div class="card">
+  <button type="button" class="btn pri sm"
+          hx-post="{{ url('/partials/preview') }}"
+          hx-target="#preview-box"
+          hx-swap="innerHTML">
+    Load WRDS Sample Rows
+  </button>
+  <span class="htmx-indicator">fetching sample…</span>
+</div>
+
+<div id="preview-box">
+  {% if preview %}{% include "partials/preview_table.html" %}{% endif %}
+</div>
+{% endblock %}

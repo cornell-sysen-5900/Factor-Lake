@@ -1,0 +1,20 @@
+{% if not rows %}
+<div class="alert info">No ranked stocks returned for this rebalance date.</div>
+{% else %}
+<div class="scroll-x scroll-y">
+  <table class="dense">
+    <thead>
+      <tr>
+        {% for col in columns %}<th>{{ col }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for col in columns %}<td>{{ row.get(col, '—') }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}

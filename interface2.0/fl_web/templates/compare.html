@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2 style="margin-top:0">Compare Analyses (WRDS or Legacy Saved IDs)</h2>
+<div class="hint" style="margin-bottom:10px">Enter 2 to 4 run IDs or 64-character S3 analysis IDs to compare side by side.</div>
+
+<form hx-post="{{ url('/partials/compare/update') }}" class="card">
+  <div class="grid-2" style="margin-bottom:10px">
+    {% for i in range(4) %}
+    <div>
+      <label class="hint" for="slot_{{ i }}">Analysis {{ i + 1 }}</label>
+      <input type="text" id="slot_{{ i }}" name="slot_{{ i }}"
+             value="{{ compare_ids[i] if i < compare_ids | length else '' }}"
+             placeholder="Run ID or 64-char S3 ID">
+    </div>
+    {% endfor %}
+  </div>
+  <button type="submit" class="btn sm pri">Compare</button>
+</form>
+
+{% for err in errors %}
+<div class="alert err">{{ err }}</div>
+{% endfor %}
+
+{% if compared | length < 2 %}
+<div class="alert info">Provide at least 2 valid run IDs above to display the comparison table.</div>
+{% else %}
+<div class="card" style="padding:0">
+  <div class="scroll-x">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          {% for d in compared %}
+          <th>{{ d.record.get('name') or d.record.run_id[:8] }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Data Mode</td>
+          {% for d in compared %}<td>{{ d.record.job.get('data_mode', 'legacy') | upper }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Frequency</td>
+          {% for d in compared %}<td>{{ d.record.job.get('frequency', 'Annual') }}</td>{% endfor %}
+        </tr>
+        {% for idx in range(5) %}
+        <tr>
+          <td>{{ compared[0].kpis[idx].label }}</td>
+          {% for d in compared %}
+          <td class="{{ 'pos' if d.kpis[idx].good else 'neg' }}">{{ d.kpis[idx].value }}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

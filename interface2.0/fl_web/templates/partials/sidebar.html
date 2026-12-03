@@ -1,0 +1,124 @@
+<aside id="sidebar-panel">
+  <h1 style="font-size:16px">Configuration</h1>
+  <div class="sub">Data Source: WRDS (AWS Lambda)</div>
+  {% if lambda_name %}
+  <div class="hint" style="margin-top:2px">Lambda: <code>{{ lambda_name }}</code></div>
+  {% else %}
+  <div class="hint" style="margin-top:2px">Lambda not configured (set <code>FACTOR_LAKE_BACKTEST_LAMBDA</code>).</div>
+  {% endif %}
+
+  <form hx-post="{{ url('/partials/sidebar') }}"
+        hx-target="#sidebar-panel"
+        hx-swap="outerHTML"
+        hx-trigger="change delay:120ms">
+    <input type="hidden" name="has_sidebar" value="1">
+
+    <hr class="side-div">
+    <h2>Rebalancing (WRDS)</h2>
+    <select name="frequency" aria-label="Rebalancing frequency">
+      {% for val, lbl in frequencies.items() %}
+      <option value="{{ val }}" {% if st.frequency == val %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+
+    <hr class="side-div">
+    <h2>Portfolio Weighting</h2>
+    <label class="chk">
+      <input type="radio" name="use_market_cap_weight" value="equal" {% if not st.use_market_cap_weight %}checked{% endif %}>
+      <span>Equal Weight</span>
+    </label>
+    <label class="chk">
+      <input type="radio" name="use_market_cap_weight" value="mcap" {% if st.use_market_cap_weight %}checked{% endif %}>
+      <span>Market Cap Weight</span>
+    </label>
+
+    <hr class="side-div">
+    <h2>Hold Size</h2>
+    <label class="chk">
+      <input type="radio" name="hold_mode" value="pct" {% if st.hold_mode == 'pct' %}checked{% endif %}>
+      <span>Top X%</span>
+    </label>
+    <label class="chk">
+      <input type="radio" name="hold_mode" value="count" {% if st.hold_mode == 'count' %}checked{% endif %}>
+      <span>Top N stocks</span>
+    </label>
+    {% if st.hold_mode == 'count' %}
+    <label class="hint" for="top_n">Stocks to hold (N)</label>
+    <input type="number" id="top_n" name="top_n" min="1" max="2000" value="{{ st.top_n }}">
+    {% else %}
+    <label class="hint" for="top_pct">Top % (100 = whole filter)</label>
+    <input type="number" id="top_pct" name="top_pct" min="1" max="100" step="1" value="{{ st.top_pct | int }}">
+    {% endif %}
+
+    <hr class="side-div">
+    <h2>Factor Combination</h2>
+    <label class="chk">
+      <input type="radio" name="factor_combination" value="mixing" {% if st.factor_combination == 'mixing' %}checked{% endif %}>
+      <span>Mixing</span>
+    </label>
+    <label class="chk">
+      <input type="radio" name="factor_combination" value="integrating" {% if st.factor_combination == 'integrating' %}checked{% endif %}>
+      <span>Integrating</span>
+    </label>
+
+    <hr class="side-div">
+    <h2>Liquidity Limit</h2>
+    <select name="liquidity_limit" aria-label="Liquidity limit">
+      <option value="" {% if st.liquidity_limit is none %}selected{% endif %}>No limit</option>
+      {% for lim in liquidity_limits %}
+      <option value="{{ lim }}" {% if st.liquidity_limit == lim %}selected{% endif %}>Max {{ lim | int }}% of daily volume</option>
+      {% endfor %}
+    </select>
+
+    <hr class="side-div">
+    <h2>Trading Costs</h2>
+    <label class="hint" for="trading_cost_bps">bps per trade (0–{{ max_bps }})</label>
+    <input type="number" id="trading_cost_bps" name="trading_cost_bps" min="0" max="{{ max_bps }}" step="5" value="{{ st.trading_cost_bps }}">
+
+    <hr class="side-div">
+    <h2>ESG &amp; GICS Filters</h2>
+    <label class="chk">
+      <input type="checkbox" name="restrict_fossil_fuels" value="1" {% if st.restrict_fossil_fuels %}checked{% endif %}>
+      <span>Restrict Fossil Fuel Companies</span>
+    </label>
+    <label class="chk">
+      <input type="checkbox" name="sector_filter_enabled" value="1" {% if st.sector_filter_enabled %}checked{% endif %}>
+      <span>Enable GICS Sector / Industry Filter</span>
+    </label>
+    {% if st.sector_filter_enabled %}
+    <input type="hidden" name="has_gics_list" value="1">
+    <label class="hint" for="gics_level">GICS Level</label>
+    <select id="gics_level" name="gics_level" style="margin-bottom:6px">
+      {% for lvl, lbl in gics_levels %}
+      <option value="{{ lvl }}" {% if st.gics_level == lvl %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+    <div class="sector-box">
+      {% for code, cname in gics_options %}
+      <label class="chk">
+        <input type="checkbox" name="gics_codes" value="{{ code }}" {% if code in st.gics_codes %}checked{% endif %}>
+        <span>{{ cname }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <hr class="side-div">
+    <h2>Analysis Period</h2>
+    <div class="grid-2">
+      <div>
+        <label class="hint" for="start_year">Start</label>
+        <input type="number" id="start_year" name="start_year" min="{{ first_year }}" max="{{ last_year }}" value="{{ st.start_year }}">
+      </div>
+      <div>
+        <label class="hint" for="end_year">End</label>
+        <input type="number" id="end_year" name="end_year" min="{{ first_year }}" max="{{ last_year }}" value="{{ st.end_year }}">
+      </div>
+    </div>
+
+    <hr class="side-div">
+    <h2>Initial Investment</h2>
+    <label class="hint" for="initial_aum">Initial AUM ($)</label>
+    <input type="number" id="initial_aum" name="initial_aum" min="1" max="1000000000" step="100" value="{{ st.initial_aum | int }}">
+  </form>
+</aside>

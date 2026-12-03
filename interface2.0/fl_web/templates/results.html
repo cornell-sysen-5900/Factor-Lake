@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="top" style="margin-bottom:8px">
+  <div>
+    <h2 style="margin:0">Results (Max 5 Saved Runs, Newest First)</h2>
+    <div class="hint">All metrics and server-side SVG charts come strictly from real backtest results.</div>
+  </div>
+</div>
+
+{% if runs_meta %}
+<div class="seg" role="tablist" style="margin-bottom:14px;flex-wrap:wrap">
+  {% for rm in runs_meta %}
+  <a href="{{ url('/results?run_id=' ~ rm.id) }}" class="{{ 'on' if rm.id == active_id else '' }}">
+    {{ rm.label }}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<details class="exp" {% if not display %}open{% endif %}>
+  <summary>Open a Saved Analysis by ID (WRDS or Legacy Read-Only)</summary>
+  <div class="exp-body" style="padding-top:10px">
+    <form hx-post="{{ url('/partials/results/open') }}" hx-target="#open-saved-msg" hx-swap="innerHTML" class="act">
+      <input type="text" name="analysis_id" placeholder="Paste 64-character S3 analysis ID" style="flex:1;min-width:240px">
+      <button type="submit" class="btn sm pri">Open Analysis</button>
+    </form>
+    <div id="open-saved-msg" style="margin-top:6px"></div>
+  </div>
+</details>
+
+{% if not display %}
+<div class="alert info">
+  No completed runs yet. Configure your WRDS strategy in <a href="{{ url('/') }}">F1 Analysis</a> and click
+  <strong>Run Portfolio Analysis</strong>, or open a saved analysis ID above.
+</div>
+{% else %}
+
+{% set rec = display.record %}
+{% set job = rec.job %}
+
+<div class="card">
+  <div class="sub">
+    <strong>Mode:</strong> {{ job.get('data_mode', 'legacy') | upper }} |
+    <strong>Frequency:</strong> {{ job.get('frequency', 'Annual') }} |
+    <strong>Period:</strong> {{ job.start_year }}–{{ job.end_year }} |
+    <strong>Initial AUM:</strong> ${{ '{:,.0f}'.format(job.initial_aum) }} |
+    <strong>Combination:</strong> {{ job.factor_combination }} |
+    <strong>Weighting:</strong> {{ 'Market Cap' if job.use_market_cap_weight else 'Equal' }}
+    {% if job.get('top_n') %} | <strong>Hold:</strong> Top {{ job.top_n }} stocks{% else %} | <strong>Hold:</strong> Top {{ job.top_pct }}%{% endif %}
+    {% if job.get('trading_cost_bps') %} | <strong>Cost:</strong> {{ job.trading_cost_bps }} bps{% endif %}
+    {% if job.get('liquidity_limit') %} | <strong>Liquidity:</strong> Max {{ job.liquidity_limit }}% ADV{% endif %}
+  </div>
+  <div class="sub" style="margin-top:4px">
+    <strong>Factors:</strong>
+    {% set flabels = job.get('factor_labels') or {} %}
+    {% set fdirs = job.get('factor_directions') or {} %}
+    {% for f in job.get('factors', []) %}
+      {{ flabels.get(f, f) }} ({{ 'Higher' if fdirs.get(f) == 'top' else 'Lower' }}){{ ', ' if not loop.last else '' }}
+    {% else %}
+      Whole filter (100%)
+    {% endfor %}
+  </div>
+  {% if rec.get('analysis_id') %}
+  <div class="hint mono" style="margin-top:4px">Analysis ID: <code>{{ rec.analysis_id }}</code></div>
+  {% endif %}
+  {% if rec.get('note') %}
+  <div style="margin-top:6px">{{ rec.note }}</div>
+  {% endif %}
+</div>
+
+<h2>Performance Summary</h2>
+<div class="kpis">
+  {% for k in display.kpis %}
+  <div class="kpi">
+    <small>{{ k.label }}</small>
+    <b class="{{ 'pos' if k.good else 'neg' }}">{{ k.value }}</b>
+    <small>{{ k.note }}</small>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Growth of $1 vs Benchmark</h2>
+<div class="card">
+  <div class="top" style="margin-bottom:8px">
+    <span class="hint">Normalized to $1.00 starting wealth</span>
+    <form hx-get="{{ url('/partials/results/growth') }}"
+          hx-target="#growth-svg-box"
+          hx-swap="innerHTML"
+          hx-trigger="change"
+          class="act">
+      <input type="hidden" name="run_id" value="{{ active_id }}">
+      <label class="hint" for="bench_select">Benchmark:</label>
+      <select id="bench_select" name="bench" style="width:auto">
+        {% for bval, blbl in display.bench_options %}
+        <option value="{{ bval }}" {% if bval == display.bench_key %}selected{% endif %}>{{ blbl }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+  <div id="growth-svg-box">{{ display.growth_svg | safe }}</div>
+</div>
+
+<h2>Drawdown</h2>
+<div class="card">{{ display.drawdown_svg | safe }}</div>
+
+<h2>Yearly Returns Heatmap</h2>
+<div class="card">{{ display.heatmap_svg | safe }}</div>
+
+{% if display.factor_risk %}
+{% set fr = display.factor_risk %}
+<h2>Factor Risk (Fama-French 5-Factor + Momentum)</h2>
+<div class="card">
+  <div class="sub" style="margin-bottom:8px">
+    Annualized Alpha: <strong class="{{ 'pos' if fr.alpha_annual >= 0 else 'neg' }}">{{ '{:+.2%}'.format(fr.alpha_annual) }}</strong>
+    (t = {{ '{:.2f}'.format(fr.alpha_t) }}) · R² = {{ '{:.3f}'.format(fr.r_squared) }} · {{ fr.months }} months
+  </div>
+  <div class="scroll-x">
+    <table class="dense">
+      <thead><tr><th>Factor</th><th>Exposure</th><th>t-Statistic</th></tr></thead>
+      <tbody>
+        {% for f in fr.factors %}
+        <tr>
+          <td>{{ f.factor | upper }}</td>
+          <td>{{ '{:.4f}'.format(f.exposure) }}</td>
+          <td>{{ '{:.2f}'.format(f.t_stat) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if display.liquidity_limit %}
+{% set liq = display.liquidity_limit %}
+<h2>Liquidity Limit Summary (Max {{ liq.limit_pct | int }}% Daily Volume)</h2>
+<div class="card sub">
+  Average cash held due to volume caps: <strong>{{ '{:.2%}'.format(liq.average_cash) }}</strong> ·
+  Peak cash: <strong>{{ '{:.2%}'.format(liq.max_cash) }}</strong> ({{ liq.max_cash_date }})
+</div>
+{% endif %}
+
+<h2>Top vs Bottom Cohorts</h2>
+<div class="card">
+  <form hx-post="{{ url('/partials/results/' ~ active_id ~ '/cohort') }}"
+        hx-target="#cohort-svg-box"
+        hx-swap="innerHTML"
+        class="act" style="margin-bottom:8px">
+    <label class="hint" for="cohort_pct">Cohort % (1–50):</label>
+    <input type="number" id="cohort_pct" name="cohort_pct" min="1" max="50" value="10" style="width:90px">
+    <button type="submit" class="btn sm pri">Compute Cohorts</button>
+    <span class="htmx-indicator">invoking Lambda…</span>
+  </form>
+  <div id="cohort-svg-box">
+    {% if display.cohort_svg %}{{ display.cohort_svg | safe }}{% else %}<div class="hint">Click Compute Cohorts to run top vs bottom comparison.</div>{% endif %}
+  </div>
+</div>
+
+{% if display.rebalance_dates %}
+<h2>Ranked Stocks on Rebalance Date</h2>
+<div class="card">
+  <form hx-post="{{ url('/partials/results/' ~ active_id ~ '/ranked') }}"
+        hx-target="#ranked-table-box"
+        hx-swap="innerHTML"
+        class="act" style="margin-bottom:8px">
+    <label class="hint" for="rebalance_date">Rebalance date:</label>
+    <select id="rebalance_date" name="rebalance_date" style="width:auto">
+      {% for d in display.rebalance_dates %}
+      <option value="{{ d }}" {% if loop.last %}selected{% endif %}>{{ d }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn sm pri">Load Ranked Stocks</button>
+    <span class="htmx-indicator">ranking…</span>
+  </form>
+  <div id="ranked-table-box"><div class="hint">Choose a rebalance date and click Load Ranked Stocks.</div></div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

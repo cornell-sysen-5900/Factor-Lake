@@ -1,0 +1,14 @@
+{
+  "app": "python3 app.py",
+  "context": {
+    "stack_name": "FactorLakeInterface2Stack",
+    "stage_name": "prod",
+    "backtest_lambda_name": "REPLACE_WITH_BACKTEST_LAMBDA_NAME",
+    "data_bucket": "REPLACE_WITH_DATA_BUCKET_NAME",
+    "data_prefix": "factor-lake-data",
+    "reserved_concurrency": 5,
+    "throttle_rate_limit": 20,
+    "throttle_burst_limit": 40,
+    "lambda_timeout_minutes": 15
+  }
+}

@@ -1,0 +1,23 @@
+{% if preview.status != 'ok' %}
+<div class="alert info">{{ preview.get('message', 'WRDS sample rows are not available.') }}</div>
+{% else %}
+{% set p = preview.preview %}
+<div class="card" style="padding:0">
+  <div class="scroll-x scroll-y">
+    <table class="dense">
+      <thead>
+        <tr>
+          {% for col in p.columns %}<th>{{ col }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in p.rows %}
+        <tr>
+          {% for col in p.columns %}<td>{{ row.get(col, '—') }}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}

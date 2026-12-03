@@ -1,0 +1,14 @@
+# Build & packaging artifacts (Lambda bundle, CDK synth output)
+build/
+infra/cdk.out/
+cdk.out/
+
+# Python virtual environments & caches
+.venv/
+infra/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store

@@ -1,0 +1,70 @@
+<div id="factors-panel">
+  <h2>Starter Presets</h2>
+  <div class="act" style="margin-bottom:12px">
+    {% for key, p in presets.items() %}
+    <button type="button" class="btn sm" title="{{ p.description }}"
+            hx-post="{{ url('/partials/factors/preset') }}"
+            hx-vals='{"preset": {{ key | tojson }} }'
+            hx-target="#factors-panel"
+            hx-swap="outerHTML">
+      {{ p.title }}
+    </button>
+    {% endfor %}
+  </div>
+
+  <h2>WRDS Factors (40 across 8 categories)</h2>
+  <div class="hint" style="margin-bottom:8px">Click a factor to add it with its default direction. Hover for definitions.</div>
+  <div class="card">
+    <div class="factor-grid">
+      {% for col in grouped_factors %}
+      <div>
+        <div style="font-weight:700;margin-bottom:6px;font-size:12px">{{ col.group }}</div>
+        {% for item in col.factors %}
+        <button type="button"
+                class="pill {{ 'added' if item.added else '' }}"
+                title="{{ item.tooltip }}"
+                {% if item.added %}disabled{% endif %}
+                hx-post="{{ url('/partials/factors/add') }}"
+                hx-vals='{"name": {{ item.name | tojson }} }'
+                hx-target="#factors-panel"
+                hx-swap="outerHTML">
+          <span>{{ item.name }}</span>
+          <span class="tag">{{ '✓' if item.added else '+' }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <h2>Selected Factors ({{ selected_rows | length }})</h2>
+  {% if not selected_rows %}
+  <div class="alert info">No factors selected yet. Pick a starter preset or click any factor above.</div>
+  {% else %}
+  {% for row in selected_rows %}
+  <div class="row-card">
+    <div class="meta">
+      <strong title="{{ row.tooltip }}">{{ row.name }}</strong>
+      <div class="hint">{{ row.group }} · <code>{{ row.column }}</code></div>
+    </div>
+    <div class="seg" role="group" aria-label="Direction for {{ row.name }}">
+      <button type="button" class="{{ 'on' if row.direction == 'bottom' else '' }}"
+              hx-post="{{ url('/partials/factors/direction') }}"
+              hx-vals='{"name": {{ row.name | tojson }}, "direction": "bottom"}'
+              hx-target="#factors-panel"
+              hx-swap="outerHTML">Lower is better</button>
+      <button type="button" class="{{ 'on' if row.direction == 'top' else '' }}"
+              hx-post="{{ url('/partials/factors/direction') }}"
+              hx-vals='{"name": {{ row.name | tojson }}, "direction": "top"}'
+              hx-target="#factors-panel"
+              hx-swap="outerHTML">Higher is better</button>
+    </div>
+    <button type="button" class="btn sm" aria-label="Remove {{ row.name }}"
+            hx-post="{{ url('/partials/factors/remove') }}"
+            hx-vals='{"name": {{ row.name | tojson }} }'
+            hx-target="#factors-panel"
+            hx-swap="outerHTML">✕</button>
+  </div>
+  {% endfor %}
+  {% endif %}
+</div>
