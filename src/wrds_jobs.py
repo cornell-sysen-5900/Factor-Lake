@@ -48,7 +48,7 @@ WRDS_TOP_PCT = DEFAULT_TOP_PCT
 WRDS_ENGINE_SOURCES = (
     'backtest_jobs.py', 'factor_risk.py', 'performance_metrics.py', 's3_client.py', 'trading_costs.py',
     'wrds_calendar.py', 'wrds_data.py', 'wrds_engine.py', 'wrds_factors.py', 'wrds_gics.py', 'wrds_holdings.py',
-    'wrds_jobs.py', 'wrds_liquidity.py', 'wrds_service.py',
+    'wrds_jobs.py', 'wrds_liquidity.py', 'wrds_service.py', 'wrds_vol_target.py',
 )
 
 _MONTH = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
