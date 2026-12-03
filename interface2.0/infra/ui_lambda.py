@@ -17,10 +17,10 @@ ARCHITECTURE = "x86_64"
 MEMORY_MB = 512
 # The same function runs the background worker, which waits for the backtest Lambda
 TIMEOUT_SECONDS = 900
-# The URL is public; the app's own login (FACTOR_LAKE_APP_PASSWORD) is the gate
+# The URL is public; the app's own login (FACTOR_LAKE_APP_PASSWORD), when it is on, is the gate
 URL_AUTH_TYPE = "NONE"
-# The shared password's variable (fl_web.login.PASSWORD_ENV). Both deploy paths refuse a
-# shorter password, and refuse to deploy without one unless told to (the URL is public).
+# The shared password's variable (fl_web.login.PASSWORD_ENV). The login is off unless a deploy
+# gives a password; both deploy paths refuse one shorter than MIN_PASSWORD_LENGTH.
 PASSWORD_ENV = "FACTOR_LAKE_APP_PASSWORD"
 MIN_PASSWORD_LENGTH = 12
 DESCRIPTION = "Factor-Lake Interface 2.0 UI"

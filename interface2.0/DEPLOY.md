@@ -1,13 +1,13 @@
 # Deploying Interface 2.0
 
-One Lambda behind a public function URL, with a shared-password login. Run records go to S3 under
-`<prefix>/interface2-runs/` and are deleted after 24 hours. No API Gateway, no DynamoDB.
+One Lambda behind a public function URL. Run records go to S3 under `<prefix>/interface2-runs/` and are deleted
+after 24 hours. No API Gateway, no DynamoDB. **Turn the login on before production:** it is off by default, and
+without it anyone with the URL can open the app.
 
 ## Commands
 
 ```bash
 cd interface2.0 && ./scripts/build_lambda.sh
-read -rs FACTOR_LAKE_APP_PASSWORD && export FACTOR_LAKE_APP_PASSWORD   # 12+ characters, never on a command line
 
 # Path 1, direct script (boto3, existing role). Add --dry-run to change nothing.
 python infra/direct/deploy.py --role-arn arn:aws:iam::<account-id>:role/<role> \
@@ -16,7 +16,11 @@ python infra/direct/deploy.py --role-arn arn:aws:iam::<account-id>:role/<role> \
 # Path 2, CDK (CloudFormation). Run "cdk diff" with the same -c values first.
 cd infra/cdk && pip install -r requirements.txt
 cdk deploy -c backtest_lambda_name=<backtest Lambda> -c data_bucket=<data bucket> \
-  -c exec_role_arn=<role ARN> --parameters AppPassword="$FACTOR_LAKE_APP_PASSWORD"
+  -c exec_role_arn=<role ARN>
+
+# The login: run this before either deploy. 12+ characters, never on a command line.
+read -rs FACTOR_LAKE_APP_PASSWORD && export FACTOR_LAKE_APP_PASSWORD
+# CDK also needs: -c login=true --parameters AppPassword="$FACTOR_LAKE_APP_PASSWORD"
 ```
 
 | Script option | What it does |
@@ -25,7 +29,7 @@ cdk deploy -c backtest_lambda_name=<backtest Lambda> -c data_bucket=<data bucket
 | `--destroy` | Removes the URL, its two permissions and the function, nothing else |
 | `--print-role-policy` | Prints the role policy below as JSON |
 | `--purge-runs expired` or `all` | Deletes run records in S3 |
-| `--no-login` | Deploys without the login (CDK: `-c no_login=true`) |
+| `--login on` or `off` | `on` refuses to deploy without a password; `off` removes the login |
 
 The script prints the URL, the role report and the `/health` answer. Exit code 1 means a required permission is
 missing or the URL did not answer. If AWS refuses a step of a first deploy, the script removes what it created and
@@ -83,5 +87,6 @@ Under $1 a month, and close to $0 inside Lambda's free tier. The backtest Lambda
 
 - Nothing is deployed. A trial of the direct script was refused at the function URL and rolled itself back; the
   rest is tested with fake AWS clients and `cdk synth`.
-- Anyone who can read the function's configuration in AWS can read the password. It keeps the public out.
+- A redeploy without the password keeps the login as it is. Anyone who can read the function's configuration in
+  AWS can read the password. It keeps the public out.
 - `--destroy` leaves the log group `/aws/lambda/<function name>`.

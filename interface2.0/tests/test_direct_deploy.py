@@ -53,8 +53,8 @@ class Session:
         self.services = []
         self.lines = []
         self.health_calls = []
-        # The deployer's shell: the login password is set there, as DEPLOY.md says
-        self.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
+        # The deployer's shell. No FACTOR_LAKE_APP_PASSWORD in it: the login is off by default
+        self.environ = {}
 
     def client(self, service):
         self.services.append(service)
@@ -92,8 +92,7 @@ def test_the_first_deploy_creates_the_function_its_url_and_both_permissions(sess
     assert lam.writes() == ["create_function", *URL_PARTS]
     function = lam.functions[NAME]
     assert function["Role"] == ROLE
-    assert function["Environment"]["Variables"] == ui_lambda.environment(
-        "existing-backtest", "data-bucket", app_password=PASSWORD)
+    assert function["Environment"]["Variables"] == ui_lambda.environment("existing-backtest", "data-bucket")
     assert lam.urls[NAME]["AuthType"] == "NONE"
     assert lam.permissions[NAME] == {
         "FunctionURLAllowPublicAccess": {"Action": "lambda:InvokeFunctionUrl", "Principal": "*",
@@ -127,11 +126,7 @@ def test_the_function_is_the_one_the_cdk_stack_creates(session):
 
     for field in ("Role", "Handler", "Runtime", "MemorySize", "Timeout", "Architectures"):
         assert direct[field] == cdk[field], field
-    # The same settings; each path takes the password from the deployer, never from the code
-    direct_env, cdk_env = dict(direct["Environment"]["Variables"]), dict(cdk["Environment"]["Variables"])
-    assert direct_env.pop(ui_lambda.PASSWORD_ENV) == PASSWORD
-    assert cdk_env.pop(ui_lambda.PASSWORD_ENV) == {"Ref": "AppPassword"}
-    assert direct_env == cdk_env
+    assert direct["Environment"]["Variables"] == cdk["Environment"]["Variables"]
     # The description differs only by the mark the script uses to know its own function
     assert direct["Description"] == f"{cdk['Description']} ({deploy.CREATED_BY})"
     (url,) = [r["Properties"] for r in template.find_resources("AWS::Lambda::Url").values()]
@@ -198,7 +193,12 @@ def test_a_dry_run_changes_nothing(session):
     assert "would create the function" in session.output and "Nothing was changed." in session.output
     # Setting names are shown, never their values
     assert "FACTOR_LAKE_S3_BUCKET" in session.output and "data-bucket" not in session.output
-    assert ui_lambda.PASSWORD_ENV in session.output and PASSWORD not in session.output
+    assert ui_lambda.PASSWORD_ENV not in session.output.split("settings:")[1]
+
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
+    session.lines.clear()
+    assert session.run(*BASE, "--dry-run") == 0
+    assert ui_lambda.PASSWORD_ENV in session.output.split("settings:")[1] and PASSWORD not in session.output
 
 
 def test_reserved_concurrency_is_optional_and_its_refusal_is_a_warning(session):
@@ -221,6 +221,7 @@ def test_reserved_concurrency_is_optional_and_its_refusal_is_a_warning(session):
 def test_a_first_deploy_refused_part_way_is_rolled_back_and_names_the_refused_call(session, denied):
     session.lam.functions["other-function"] = {"FunctionName": "other-function", "Description": "not ours"}
     session.lam.denied.add(denied)
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
     with pytest.raises(deploy.DeployError) as stopped:
         session.run(*BASE)
     message = str(stopped.value)
@@ -277,7 +278,17 @@ def test_an_update_that_fails_is_not_rolled_back(session):
 # ---- The login password ---------------------------------------------------------------------
 
 
+def test_the_login_is_off_by_default_and_the_deploy_says_so(session):
+    assert session.run(*BASE) == 0
+    assert ui_lambda.PASSWORD_ENV not in session.lam.functions[NAME]["Environment"]["Variables"]
+    assert ("Login: off: anyone with the URL can open the app. "
+            "Set FACTOR_LAKE_APP_PASSWORD to turn it on") in session.lines
+    assert "login: off" in session.output
+    assert "--no-login" not in (INFRA_DIR / "direct" / "deploy.py").read_text()
+
+
 def test_the_password_comes_from_the_deployers_environment_and_is_never_printed(session):
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
     assert session.run(*BASE) == 0
     assert session.lam.functions[NAME]["Environment"]["Variables"][ui_lambda.PASSWORD_ENV] == PASSWORD
     assert PASSWORD not in session.output
@@ -287,13 +298,19 @@ def test_the_password_comes_from_the_deployers_environment_and_is_never_printed(
     assert "--password" not in (INFRA_DIR / "direct" / "deploy.py").read_text()
 
 
-def test_a_public_url_without_a_password_is_refused(session):
-    session.environ = {}
-    with pytest.raises(deploy.DeployError, match="no login password is set"):
-        session.run(*BASE)
-    with pytest.raises(deploy.DeployError, match="no login password is set"):
-        session.run(*BASE, "--dry-run")
+def test_login_on_refuses_a_deploy_without_a_password(session):
+    with pytest.raises(deploy.DeployError, match="--login on needs a password"):
+        session.run(*BASE, "--login", "on")
+    with pytest.raises(deploy.DeployError, match="--login on needs a password"):
+        session.run(*BASE, "--login", "on", "--dry-run")
     assert session.lam.writes() == []
+
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
+    assert session.run(*BASE, "--login", "on") == 0
+    assert session.lam.functions[NAME]["Environment"]["Variables"][ui_lambda.PASSWORD_ENV] == PASSWORD
+    # Later, without the variable: the function's own password satisfies --login on
+    session.environ = {}
+    assert session.run(*BASE, "--login", "on") == 0
 
 
 def test_a_short_password_is_refused(session):
@@ -303,15 +320,16 @@ def test_a_short_password_is_refused(session):
     assert session.lam.writes() == []
 
 
-def test_no_login_must_be_asked_for_and_is_said_plainly(session):
-    session.environ = {}
-    assert session.run(*BASE, "--no-login") == 0
+def test_login_off_wins_over_a_password_in_the_shell(session):
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
+    assert session.run(*BASE, "--login", "off") == 0
     assert ui_lambda.PASSWORD_ENV not in session.lam.functions[NAME]["Environment"]["Variables"]
-    assert "Login: off (--no-login): anyone with the URL can open the app" in session.lines
+    assert "Login: off (--login off): anyone with the URL can open the app" in session.lines
     assert "login: off" in session.output
 
 
 def test_a_later_deploy_without_the_variable_keeps_the_password(session):
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
     session.run(*BASE)
     session.environ = {}
     session.lines.clear()
@@ -322,17 +340,23 @@ def test_a_later_deploy_without_the_variable_keeps_the_password(session):
     assert PASSWORD not in session.output
 
 
-def test_a_new_password_replaces_the_old_one_and_no_login_removes_it(session):
+def test_a_new_password_replaces_the_old_one_and_login_off_removes_it(session):
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
     session.run(*BASE)
     session.environ = {ui_lambda.PASSWORD_ENV: "another long password"}
     session.run(*BASE)
     assert session.lam.functions[NAME]["Environment"]["Variables"][ui_lambda.PASSWORD_ENV] == "another long password"
 
-    session.run(*BASE, "--no-login")
+    session.environ = {}
+    session.run(*BASE, "--login", "off")
+    assert ui_lambda.PASSWORD_ENV not in session.lam.functions[NAME]["Environment"]["Variables"]
+    # And it stays off on the next plain deploy
+    session.run(*BASE)
     assert ui_lambda.PASSWORD_ENV not in session.lam.functions[NAME]["Environment"]["Variables"]
 
 
 def test_a_deploy_whose_login_is_not_in_the_asked_state_fails(session):
+    session.environ = {ui_lambda.PASSWORD_ENV: PASSWORD}
     session.health = lambda url: {"status": "ok", "app": "Factor-Lake Interface 2.0", "run_store": "s3", "login": False}
     assert session.run(*BASE) == 1
     assert "The app's login is not in the state this deploy asked for." in session.lines

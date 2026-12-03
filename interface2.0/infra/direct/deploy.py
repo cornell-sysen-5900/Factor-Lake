@@ -10,10 +10,11 @@ no IAM call.
     python infra/direct/deploy.py --role-arn <role ARN> --backtest-lambda <name> --bucket <bucket>
     python infra/direct/deploy.py --destroy
 
-The function URL is public, so the app's login must be on: put the shared password in
-FACTOR_LAKE_APP_PASSWORD in your shell before you deploy (never on the command line). A
-later deploy without the variable keeps the password the function already has. --no-login
-deploys without a login.
+The function URL is public and the app's login is off unless you turn it on: put the shared
+password in FACTOR_LAKE_APP_PASSWORD in your shell before you deploy (never on the command
+line). A later deploy without the variable keeps the password the function already has.
+--login on refuses to deploy without a password; --login off removes the login. Turn the
+login on before production.
 
 It is safe to run again: it creates what is missing and updates the rest. When AWS refuses
 a step of a first deploy, the script removes the function it had just created and names the
@@ -285,14 +286,17 @@ def destroy(lam: Any, function_name: str, log: Callable[[str], None] = print) ->
     return removed
 
 
-def choose_password(environ: Mapping[str, str], existing: Optional[Dict[str, Any]], no_login: bool) -> Tuple[str, str]:
+def choose_password(environ: Mapping[str, str], existing: Optional[Dict[str, Any]],
+                    login: Optional[str] = None) -> Tuple[str, str]:
     """
-    (password, where it comes from) for the function. The deployer's environment wins; else
-    the deployed function keeps the one it has; else the deploy is refused, because the URL
-    is public. --no-login gives ("", ...). The password is never printed.
+    (password, what the deploy says about the login) for the function. The login is on when
+    the deployer's environment gives a password, or when the deployed function already has
+    one (a later deploy keeps it); otherwise it is off and ("", ...) is returned. `login` is
+    --login: "on" refuses a deploy that would have no password, "off" removes the login.
+    The password is never printed.
     """
-    if no_login:
-        return "", "off (--no-login): anyone with the URL can open the app"
+    if login == "off":
+        return "", "off (--login off): anyone with the URL can open the app"
     given = environ.get(ui_lambda.PASSWORD_ENV, "")
     if given:
         try:
@@ -303,10 +307,12 @@ def choose_password(environ: Mapping[str, str], existing: Optional[Dict[str, Any
     kept = ((existing or {}).get("Environment") or {}).get("Variables", {}).get(ui_lambda.PASSWORD_ENV, "")
     if kept:
         return kept, "on, keeping the password the function already has"
-    raise DeployError(
-        f"The function URL is public and no login password is set. Put one in {ui_lambda.PASSWORD_ENV} "
-        "in your shell (not on the command line), or pass --no-login to deploy without a login."
-    )
+    if login == "on":
+        raise DeployError(
+            f"--login on needs a password. Put one in {ui_lambda.PASSWORD_ENV} in your shell "
+            "(not on the command line)."
+        )
+    return "", f"off: anyone with the URL can open the app. Set {ui_lambda.PASSWORD_ENV} to turn it on"
 
 
 # ---- Checks after a deploy -----------------------------------------------------------
@@ -370,8 +376,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Turn the Data Viewer's own gate on (only after the preview is approved)")
     parser.add_argument("--reserved-concurrency", type=int, default=0,
                         help="Reserve this many concurrent executions (0: no reservation)")
-    parser.add_argument("--no-login", action="store_true",
-                        help="Deploy without the shared-password login (anyone with the URL can open the app)")
+    parser.add_argument("--login", choices=("on", "off"),
+                        help="on: refuse to deploy without a login password; off: remove the login. Without "
+                             f"this option the login is on when {ui_lambda.PASSWORD_ENV} is set in your shell "
+                             "or the function already has a password, and off otherwise")
     parser.add_argument("--no-check", action="store_true", help="Skip the checks after the deploy")
     parser.add_argument("--dry-run", action="store_true", help="Say what a deploy would do, and change nothing")
     actions = parser.add_mutually_exclusive_group()
@@ -429,7 +437,7 @@ def run(
     existing = get_function(lam, name)
     if existing is not None:
         _refuse_foreign(existing, name, "updated")
-    password, login_note = choose_password(environ, existing, args.no_login)
+    password, login_note = choose_password(environ, existing, args.login)
     environment = ui_lambda.environment(args.backtest_lambda, args.bucket, args.prefix,
                                         preview_approved=args.preview_approved, app_password=password)
     package = build_package(Path(args.build_dir))

@@ -190,7 +190,8 @@ interface2.0/
 > **Note:** Do not deploy until explicitly approved. Nothing has been deployed yet.
 
 In AWS the app is **one Lambda function behind a public function URL**, with run records in the data bucket under
-`<prefix>/interface2-runs/` and a shared-password login. There is no API Gateway and no DynamoDB table. It never
+`<prefix>/interface2-runs/` and an optional shared-password login (off by default; turn it on before production).
+There is no API Gateway and no DynamoDB table. It never
 creates or changes the backtest Lambda, the data bucket or the market data.
 
 There are two ways to deploy the same function, and only one deployment may be live at a time:
@@ -240,7 +241,7 @@ No AWS keys, tokens, or secrets are stored in code, tests, logs, or this README.
 | `FACTOR_LAKE_RUN_STORE` | `memory` | Where run records are kept: `memory` (one process), `s3` (objects under `<prefix>/interface2-runs/`, deleted after 24 hours) or `dynamodb` |
 | `RUNS_TABLE_NAME` | `""` | DynamoDB table name, for `FACTOR_LAKE_RUN_STORE=dynamodb` only |
 | `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` | `""` (off) | `true` lets the Data Viewer ask the Lambda for sample rows |
-| `FACTOR_LAKE_APP_PASSWORD` | `""` (login off) | Shared password for the login page. Set it in the Lambda's environment through a deploy path, never in code |
+| `FACTOR_LAKE_APP_PASSWORD` | `""` (login off) | Shared password for the login page. A deploy path sets it in the Lambda's environment when you ask for the login; never in code |
 | `AWS_DEFAULT_REGION` | `us-east-1` | AWS region for boto3 clients |
 | `AWS_LAMBDA_FUNCTION_NAME` | *(set by AWS)* | Used by `RunCoordinator` to self-invoke in AWS |
 
