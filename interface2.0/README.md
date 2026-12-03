@@ -128,23 +128,26 @@ interface2.0/
 │   ├── svg_charts.py          # Pure-Python server-side SVG chart generators
 │   ├── main.py                # FastAPI factory, routes, HTMX partials, url()
 │   ├── lambda_handler.py      # AWS Lambda entrypoint (worker + Mangum)
+│   ├── login.py               # Shared-password login (signed cookie)
+│   ├── selfcheck.py           # What the Lambda's role may do, for a deployer
 │   ├── static/theme.css       # Terminal & Modern skins via CSS variables
 │   └── templates/             # Jinja2 pages + partials/
-├── infra/                     # AWS CDK Python stack
-│   ├── app.py
-│   ├── stack.py
-│   ├── cdk.json
-│   └── requirements.txt
+├── DEPLOY.md                  # The two deploy paths, access, cost
+├── infra/
+│   ├── ui_lambda.py           # The UI Lambda described once, for both deploy paths
+│   ├── cdk/                   # AWS CDK app (app.py, stack.py, cdk.json, requirements.txt)
+│   └── direct/deploy.py       # boto3 deploy script (no CloudFormation, existing role)
 ├── scripts/
 │   ├── build_lambda.sh        # Builds Linux x86_64 Lambda bundle into build/
 │   └── check_only_new_files.sh# Enforces the add-only rule under interface2.0/
-└── tests/                     # Unit, drift, parity, async, /prod, CDK synth tests
+└── tests/                     # Unit, drift, parity, async, function URL, login, deploy, CDK synth tests
 ```
 
 ### Route List
 | Method & Path | Purpose |
 |---|---|
-| `GET /health` | Health check returning version, `root_path`, and Lambda config flag |
+| `GET /health` | Health check returning version, `root_path`, the run store, whether the login is on, and the Lambda config flag. Always open |
+| `GET /login`, `POST /login`, `POST /logout` | Shared-password login (only when `FACTOR_LAKE_APP_PASSWORD` is set) |
 | `GET /` | **F1 Analysis** page (strategy builder) |
 | `GET /results` | **F2 Results** page (`?run_id=...&bench=benchmark\|growth\|value`) |
 | `GET /compare` | **F3 Compare** page (side-by-side runs) |
@@ -170,8 +173,8 @@ interface2.0/
 | `GET /strategy/export` | Download current strategy as `factor_lake_strategy.json` |
 | `POST /strategy/import` | Validate & load a WRDS strategy JSON file |
 
-### How Templates, HTMX Fragments, and `/prod` Fit Together
-- `create_app()` registers a Jinja2 global `url(path)` that prepends `ROOT_PATH` (e.g., `/prod`) to every link, form `action`, static asset `src`, `hx-get`, `hx-post`, and `HX-Redirect` header.
+### How Templates, HTMX Fragments, and the Root Path Fit Together
+- `create_app()` registers a Jinja2 global `url(path)` that prepends `ROOT_PATH` (empty behind a function URL; `/prod` behind an API Gateway stage) to every link, form `action`, static asset `src`, `hx-get`, `hx-post`, and `HX-Redirect` header.
 - Full pages extend `base.html`, which pins HTMX at `2.0.4` (`htmx.org@2.0.4`).
 - Interactive controls swap only their local partial (`partials/sidebar.html`, `partials/factors.html`, `partials/runbar.html`, `partials/run_status.html`, `partials/ranked_table.html`, `partials/preview_table.html`).
 
@@ -181,71 +184,36 @@ interface2.0/
 
 ---
 
-## 5. AWS Deployment with CDK
+## 5. AWS Deployment
 
-> **Note:** Do not deploy until explicitly approved. Interface 2.0's CDK stack creates **only** its own DynamoDB table, Web/Worker Lambda, and API Gateway REST API. It never creates or modifies the existing backtest Lambda or S3 data bucket.
+> **Note:** Do not deploy until explicitly approved. Nothing has been deployed yet.
 
-### Prerequisites
-- AWS CLI v2 configured for the target account (`aws sts get-caller-identity`)
-- Node.js 18+ and AWS CDK CLI (`npm install -g aws-cdk`)
-- Python 3.12+ with `pip` (no Docker required; `build_lambda.sh` installs `manylinux2014_x86_64` wheels directly)
+In AWS the app is **one Lambda function behind a public function URL**, with run records in the data bucket under
+`<prefix>/interface2-runs/` and a shared-password login. There is no API Gateway and no DynamoDB table. It never
+creates or changes the backtest Lambda, the data bucket or the market data.
 
-### Required CDK Context Values
-Never hard-code account-specific values. Pass them via `-c` flags (or a local, git-ignored `cdk.context.json`):
-- `stack_name` — CloudFormation stack name (e.g., `FactorLakeInterface2Stack`)
-- `backtest_lambda_name` — Exact name of the **existing** Factor-Lake backtest Lambda
-- `data_bucket` — Exact name of the **existing** S3 data bucket
-- `data_prefix` — S3 key prefix (default: `factor-lake-data`)
-- `stage_name` — API Gateway stage (default: `prod`)
-- `reserved_concurrency` — Lambda reserved concurrency limit (default: `5`)
-- `throttle_rate_limit` / `throttle_burst_limit` — API Gateway stage throttle (default: `20` / `40`)
-- `lambda_timeout_minutes` — Web/Worker Lambda timeout, 1–15 minutes (default: `15`)
-- `preview_approved` — `true` sets `FACTOR_LAKE_WRDS_PREVIEW_APPROVED=true` on the Web Lambda, after the
-  preview is approved (default: off; see `DOCS/WRDS_DATA_PREVIEW_ADMIN.md`)
+There are two ways to deploy the same function, and only one deployment may be live at a time:
 
-### Build the Lambda Bundle
-```bash
-cd interface2.0
-./scripts/build_lambda.sh
-```
-This installs Linux `x86_64` wheels (`fastapi`, `jinja2`, `mangum`) and copies `fl_web/` into `interface2.0/build/` (git-ignored).
+- **Direct script** (`infra/direct/deploy.py`): boto3 only, with an existing role. For keys that cannot use
+  CloudFormation or IAM.
+- **CDK** (`infra/cdk/`): CloudFormation, with an existing role or one the stack creates.
 
-### Bootstrap, Diff, and Deploy
-```bash
-cd interface2.0/infra
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# One-time per AWS account/region (skip if already bootstrapped)
-cdk bootstrap
-
-# Review exact CloudFormation changes
-cdk diff \
-  -c stack_name=FactorLakeInterface2 \
-  -c backtest_lambda_name=<EXISTING_BACKTEST_LAMBDA> \
-  -c data_bucket=<EXISTING_DATA_BUCKET>
-
-# Deploy
-cdk deploy \
-  -c stack_name=FactorLakeInterface2 \
-  -c backtest_lambda_name=<EXISTING_BACKTEST_LAMBDA> \
-  -c data_bucket=<EXISTING_DATA_BUCKET>
-```
+**[DEPLOY.md](DEPLOY.md)** has the commands, how to switch between the paths, the exact access each needs, and the
+cost (under \$1 a month at class usage).
 
 ### Smoke Tests with `curl`
-After `cdk deploy` prints `ApiUrl` (e.g., `https://<api-id>.execute-api.us-east-1.amazonaws.com/prod/`):
+After a deploy prints the URL (`https://<id>.lambda-url.<region>.on.aws/`):
 ```bash
-API="https://<api-id>.execute-api.us-east-1.amazonaws.com/prod"
+APP="https://<id>.lambda-url.<region>.on.aws"
 
-# 1. Health check (confirms root_path="/prod")
-curl -sS "$API/health"
+# 1. Health check (open without the login; reports root_path, the run store and whether the login is on)
+curl -sS "$APP/health"
 
-# 2. Home page HTML (confirms 200 and /prod/ links)
-curl -sS -o /dev/null -w "%{http_code}\n" "$API/"
+# 2. Home page without signing in (303 to /login when the login is on)
+curl -sS -o /dev/null -w "%{http_code}\n" "$APP/"
 
-# 3. Validation check (returns 422 with a readable "detail" message)
-curl -sS -i -X POST "$API/runs" \
+# 3. API call without signing in (401 with a readable "detail" message)
+curl -sS -i -X POST "$APP/runs" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \
   -d '{"factors": []}'
@@ -253,27 +221,7 @@ curl -sS -i -X POST "$API/runs" \
 
 ### Reading Logs
 ```bash
-aws logs tail "/aws/lambda/FactorLakeInterface2-web" --follow
-```
-
-### Estimated Monthly Cost (Light Academic / Analyst Usage)
-Assuming ~5,000 page/fragment requests and ~200 backtest runs per month:
-- **API Gateway REST API:** ~\$0.02/month (\$3.50 per million requests)
-- **Web/Worker Lambda (512 MB):** ~\$0.00–\$0.20/month (mostly within AWS Free Tier)
-- **DynamoDB (On-Demand + TTL):** ~\$0.01/month (tiny run records, auto-expired after 24h)
-- **Total Interface 2.0 overhead:** **< \$1/month** (excludes the existing backtest Lambda and S3 storage).
-
-### Fallback Mode (`event_s3_poll`)
-If your AWS account restricts DynamoDB creation or Lambda self-invocation, set `RUN_MODE=event_s3_poll`. In that mode, `POST /runs` invokes the existing backtest Lambda with `InvocationType="Event"` directly. Note that **error reporting is weaker** in fallback mode because async Lambda errors do not return synchronously to the run record.
-
-### Rollback and Destroy
-- **Rollback:** Re-deploy the previous git commit with `cdk deploy`, or roll back the CloudFormation stack in the AWS Console.
-- **Destroy:** Removes only Interface 2.0's API Gateway, Web Lambda, and DynamoDB table (never touches the existing backtest Lambda or S3 bucket):
-```bash
-cdk destroy \
-  -c stack_name=FactorLakeInterface2 \
-  -c backtest_lambda_name=<EXISTING_BACKTEST_LAMBDA> \
-  -c data_bucket=<EXISTING_DATA_BUCKET>
+aws logs tail "/aws/lambda/<UI function name>" --follow
 ```
 
 ---
@@ -284,13 +232,14 @@ No AWS keys, tokens, or secrets are stored in code, tests, logs, or this README.
 
 | Variable | Default | Description |
 |---|---|---|
-| `ROOT_PATH` | `""` (AWS: `/prod`) | URL prefix for API Gateway stage routing |
+| `ROOT_PATH` | `""` | URL prefix. Empty behind a function URL (pages at the root); set it to the stage (e.g. `/prod`) only behind an API Gateway stage |
 | `FACTOR_LAKE_BACKTEST_LAMBDA` | `""` | Name of the existing backtest Lambda to invoke |
 | `FACTOR_LAKE_S3_BUCKET` | `""` | Name of the existing read-only S3 data bucket |
 | `FACTOR_LAKE_S3_PREFIX` | `factor-lake-data` | S3 key prefix for saved analyses & scoreboard |
 | `FACTOR_LAKE_RUN_STORE` | `memory` | Where run records are kept: `memory` (one process), `s3` (objects under `<prefix>/interface2-runs/`, deleted after 24 hours) or `dynamodb` |
 | `RUNS_TABLE_NAME` | `""` | DynamoDB table name, for `FACTOR_LAKE_RUN_STORE=dynamodb` only |
 | `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` | `""` (off) | `true` lets the Data Viewer ask the Lambda for sample rows |
+| `FACTOR_LAKE_APP_PASSWORD` | `""` (login off) | Shared password for the login page. Set it in the Lambda's environment through a deploy path, never in code |
 | `RUN_MODE` | `worker` | `worker` (self-invoking Lambda / local thread) or `event_s3_poll` |
 | `AWS_DEFAULT_REGION` | `us-east-1` | AWS region for boto3 clients |
 | `AWS_LAMBDA_FUNCTION_NAME` | *(set by AWS)* | Used by `RunCoordinator` to self-invoke in AWS |
@@ -308,7 +257,8 @@ cd interface2.0
 ruff check fl_web tests infra
 
 # Full test suite (validation, catalog drift, Streamlit parity, async lifecycle,
-# rendering, skin switching, /prod prefix, and CDK synth)
+# rendering, skin switching, function URL and /prod prefix, login, S3 run store,
+# the direct deploy script against fake AWS clients, and CDK synth)
 pytest
 
 # Verify the add-only rule before every commit
@@ -321,18 +271,20 @@ See [docs/stress-test-report.md](docs/stress-test-report.md) for the mocked stre
 
 ## 8. Troubleshooting
 
-- **Links or HTMX requests return 404 under `/prod`:** Ensure `ROOT_PATH=/prod` is set in the Lambda environment (CDK sets this automatically) and that all new templates use `{{ url('/path') }}` rather than hard-coded `/path`.
-- **API Gateway 29-second timeout (`504 Endpoint request timed out`):** Normal `POST /runs` returns in milliseconds because execution happens in the async worker. If a synchronous fragment (`/partials/results/{id}/cohort` or `/ranked`) approaches 29 seconds on a cold start, retry once the backtest Lambda is warm.
+- **Links or HTMX requests return 404 behind an API Gateway stage:** A function URL serves pages at the root and needs no `ROOT_PATH`. Behind a stage, set `ROOT_PATH` to the stage (e.g. `/prod`), and make sure new templates use `{{ url('/path') }}` rather than hard-coded `/path`.
+- **Every page redirects to `/login`:** `FACTOR_LAKE_APP_PASSWORD` is set, so the login is on. `/health` shows `"login": true`.
+- **A run takes the whole request and then shows Done:** the function's role may not invoke the function itself, so the run was done inside the `POST /runs` request. `deploy.py --check` reports it.
+- **Request time limits:** A function URL waits as long as the Lambda runs (up to 15 minutes). Behind API Gateway the limit is 29 seconds, which the synchronous fragments (`/partials/results/{id}/cohort` or `/ranked`) can reach on a cold start.
 - **Worker stuck in `running`:** `RunCoordinator.get_run()` automatically transitions runs that exceed `worker_timeout_seconds` (default 900s) to `timeout` and presents a **Re-run** button.
-- **CORS errors:** Interface 2.0 serves HTML and HTMX fragments from the same API Gateway origin, so CORS headers are not required for browser usage. If you call `/runs` from an external origin, add FastAPI `CORSMiddleware` scoped to that origin.
-- **IAM `AccessDeniedException`:** Verify the CDK context `backtest_lambda_name` and `data_bucket` match the exact names in the target region, and confirm the account allows `lambda:InvokeFunction` on self and DynamoDB table creation.
+- **CORS errors:** Interface 2.0 serves HTML and HTMX fragments from the same origin, so CORS headers are not required for browser usage. If you call `/runs` from an external origin, add FastAPI `CORSMiddleware` scoped to that origin.
+- **IAM `AccessDeniedException`:** Run `python infra/direct/deploy.py --check --function-name <UI function name>`; it lists what the function's role may do. [DEPLOY.md](DEPLOY.md) section 5 lists what it needs.
 
 ---
 
 ## 9. Known Limitations & What Is Not Yet Verified
 
-- **Session state in Lambda:** UI builder state (selected factors, sidebar settings, active saved-run tabs) is kept in an in-memory session dict per Lambda container (`fl_sid` cookie). While completed run records persist in DynamoDB (24h TTL), a cold container start resets the form builder state. Strategy JSON export/import and saved S3 analysis IDs provide durable sharing.
+- **Session state in Lambda:** UI builder state (selected factors, sidebar settings, active saved-run tabs) is kept in an in-memory session dict per Lambda container (`fl_sid` cookie). Completed run records persist in S3 for 24 hours, but a request answered by another container (or a cold start) shows the default form state. Strategy JSON export/import and saved S3 analysis IDs provide durable sharing.
 - **Not yet verified against live AWS:**
-  - Live `cdk deploy` and live API Gateway `/prod` smoke test in the target AWS account.
+  - A live deploy by either path (the direct script or `cdk deploy`) and a smoke test of the function URL.
   - End-to-end invocation of the real Factor-Lake backtest Lambda and real S3 bucket reads (0 live Lambda calls were made per policy; all parity and lifecycle checks used mocks and direct comparisons against `src/wrds_jobs.py` and `app/streamlit_config.py`).
-  - Browser visual inspection of the deployed `/prod` URL (local rendering and `/prod` URL prefixing are verified by automated tests).
+  - Browser visual inspection of the deployed URL (local rendering, function URL events and stage prefixing are verified by automated tests).
