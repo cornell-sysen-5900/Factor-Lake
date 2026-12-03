@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Source packages to document.  Each must have an __init__.py so Python
 # can import their modules (required by mkdocstrings).
-SOURCE_PACKAGES = ["src", "app", "Visualizations"]
+SOURCE_PACKAGES = ["src", "app", "Visualizations", "aws_lambda", "pipeline"]
 
 nav = mkdocs_gen_files.Nav()
 

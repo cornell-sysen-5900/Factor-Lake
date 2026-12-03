@@ -37,7 +37,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [.]                    # Project root; finds src/, app/, Visualizations/
+          paths: [.]                    # Project root; finds src/, app/, Visualizations/, aws_lambda/, pipeline/
           options:
             docstring_style: google
             show_root_heading: true
