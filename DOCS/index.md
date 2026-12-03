@@ -8,24 +8,58 @@ Factor-Lake lets you compose multi-factor stock selection models, run historical
 
 ## Quick links
 
-| Section | Description |
+The menu has six sections, one for each kind of reader.
+
+### Using the app
+
+| Page | What it covers |
 |---|---|
 | [Factor Lake User Guide](FACTOR_LAKE_USER_GUIDE.md) | Student-focused walkthrough for NBA5220/Equity Research workflows |
-| [Architecture](ARCHITECTURE.md) | One page on how the app, the backtest Lambda, S3, the pipeline and the GitHub Actions connect |
-| [AWS S3 Data Source](AWS_S3_DATA.md) | Where the WRDS data lives in S3, and how to configure, publish and roll it back |
-| [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) | How backtests run in Lambda, how the Lambda is deployed and checked, and the 1-year results clean-up |
 | [Strategy Settings and Run Names](STRATEGY_SETTINGS.md) | Export and import strategy JSON files, name saved runs, and add notes |
 | [WRDS Data Preview](WRDS_DATA_PREVIEW.md) | Bounded sample rows, GICS filtering and approval-gated release |
 | [WRDS Factor Review](WRDS_FACTOR_REVIEW.md) | The WRDS factor that replaces each Legacy factor, and the default directions with their reasons |
+
+### Developers
+
+| Page | What it covers |
+|---|---|
 | [Developer Onboarding](DEV_ONBOARDING.md) | Getting access, workspace setup, and understanding workflow for new team members |
-| [Documentation Contributor](DOCS_CONTRIBUTOR_GUIDE.md) | How to add and edit guides, update navigation, and publish docs to the site |
-| [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md) | Team runbook for production deploys, secret rotation, and app operations |
-| [API Reference](reference/SUMMARY.md) | Auto-generated docs for every function and class in the codebase |
-| [Deployment](DEPLOYMENT.md) | How to deploy the Streamlit app and keep the Lambda in step with it |
 | [Contributing](CONTRIBUTING.md) | Development workflow and standards |
-| [Supabase Setup](SUPABASE_SETUP.md) | Legacy fallback only: Supabase credentials and the table archiver |
-| [Supabase Maintenance](SUPABASE_MAINTENANCE_GUIDE.md) | Legacy fallback only: Supabase UI operations, schema changes, and code mapping updates |
+| [Documentation Contributor](DOCS_CONTRIBUTOR_GUIDE.md) | How to add and edit guides, update navigation, and publish docs to the site |
+| [Streamlit Styling](STREAMLIT_STYLING_GUIDE.md) | How to change the app's colors, layout and CSS |
 | [Security Scanning](<Bandit & Safety.md>) | Bandit and Safety CI integration |
+| [API Reference](reference/SUMMARY.md) | Auto-generated docs for every function and class in the codebase |
+
+### Operations
+
+| Page | What it covers |
+|---|---|
+| [Deployment](DEPLOYMENT.md) | How to deploy the Streamlit app and keep the Lambda in step with it |
+| [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md) | Team runbook for production deploys, secret rotation, and app operations |
+| [AWS S3 Data Source](AWS_S3_DATA.md) | Where the WRDS data lives in S3, and how to configure, publish and roll it back |
+| [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) | How backtests run in Lambda, how the Lambda is deployed and checked, and the 1-year results clean-up |
+
+### Data
+
+| Page | What it covers |
+|---|---|
+| [WRDS Data Update Guide](DATA_UPDATE_GUIDE.md) | How to pull a new WRDS data version, run the pipeline and publish it |
+| [GICS Mapping](GICS_MAPPING.md) | How the GICS codes and names are built, and how the app's GICS filter uses them |
+
+### Design
+
+| Page | What it covers |
+|---|---|
+| [Architecture](ARCHITECTURE.md) | One page on how the app, the backtest Lambda, S3, the pipeline and the GitHub Actions connect |
+| [WRDS Mode Design](WRDS_MODE_DESIGN.md) | The design of WRDS backtests: factors, rebalance dates, benchmarks, jobs and how Lambda loads the data |
+
+### Archive (Legacy)
+
+| Page | What it covers |
+|---|---|
+| [Supabase Setup](SUPABASE_SETUP.md) | Legacy fallback only: Supabase credentials and the table archiver |
+| [Supabase Upload Tool](SUPABASE_UPLOAD_TOOL.md) | Legacy fallback only: create Supabase tables and upload files to them |
+| [Supabase Maintenance](SUPABASE_MAINTENANCE_GUIDE.md) | Legacy fallback only: Supabase UI operations, schema changes, and code mapping updates |
 
 ---
 

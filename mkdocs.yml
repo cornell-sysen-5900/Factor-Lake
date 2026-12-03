@@ -58,25 +58,30 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Guides:
+  - Using the app:
     - Factor Lake User Guide: FACTOR_LAKE_USER_GUIDE.md
-    - Architecture: ARCHITECTURE.md
-    - WRDS Data Preview: WRDS_DATA_PREVIEW.md
     - Strategy Settings and Run Names: STRATEGY_SETTINGS.md
+    - WRDS Data Preview: WRDS_DATA_PREVIEW.md
+    - WRDS Factor Review: WRDS_FACTOR_REVIEW.md
+  - Developers:
     - Developer Onboarding: DEV_ONBOARDING.md
-    - Streamlit Admin Guide: STREAMLIT_ADMIN_GUIDE.md
-    - Documentation Contributor: DOCS_CONTRIBUTOR_GUIDE.md
     - Contributing: CONTRIBUTING.md
+    - Documentation Contributor: DOCS_CONTRIBUTOR_GUIDE.md
+    - Streamlit Styling: STREAMLIT_STYLING_GUIDE.md
+    - Security Scanning: Bandit & Safety.md
+    - API Reference: reference/         # Navigated by the auto-generated SUMMARY.md
+  - Operations:
     - Deployment: DEPLOYMENT.md
+    - Streamlit Admin Guide: STREAMLIT_ADMIN_GUIDE.md
     - AWS S3 Data Source: AWS_S3_DATA.md
     - Backtests in AWS Lambda: AWS_LAMBDA_BACKTESTS.md
-    - WRDS Mode Design: WRDS_MODE_DESIGN.md
-    - WRDS Factor Review: WRDS_FACTOR_REVIEW.md
+  - Data:
     - WRDS Data Update Guide: DATA_UPDATE_GUIDE.md
     - GICS Mapping: GICS_MAPPING.md
+  - Design:
+    - Architecture: ARCHITECTURE.md
+    - WRDS Mode Design: WRDS_MODE_DESIGN.md
+  - Archive (Legacy):
     - Supabase Setup: SUPABASE_SETUP.md
     - Supabase Upload Tool: SUPABASE_UPLOAD_TOOL.md
     - Supabase Maintenance: SUPABASE_MAINTENANCE_GUIDE.md
-    - Streamlit Styling: STREAMLIT_STYLING_GUIDE.md
-    - Security Scanning: Bandit & Safety.md
-  - API Reference: reference/           # Navigated by the auto-generated SUMMARY.md
