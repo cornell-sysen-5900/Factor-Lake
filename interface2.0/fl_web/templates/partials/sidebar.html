@@ -26,14 +26,15 @@
 
     <hr class="side-div">
     <h2>Portfolio Weighting</h2>
+    {% for key, lbl in weightings %}
     <label class="chk">
-      <input type="radio" name="use_market_cap_weight" value="equal" {% if not st.use_market_cap_weight %}checked{% endif %}>
-      <span>Equal Weight</span>
+      <input type="radio" name="weighting" value="{{ key }}" {% if weighting == key %}checked{% endif %}>
+      <span>{{ lbl }}</span>
     </label>
-    <label class="chk">
-      <input type="radio" name="use_market_cap_weight" value="mcap" {% if st.use_market_cap_weight %}checked{% endif %}>
-      <span>Market Cap Weight</span>
-    </label>
+    {% endfor %}
+    {% if weighting == 'rank' %}
+    <div class="hint">{{ rank_weight_rule }}</div>
+    {% endif %}
 
     <hr class="side-div">
     <h2>Hold Size</h2>

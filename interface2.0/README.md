@@ -13,6 +13,8 @@ Interface 2.0 is a lightweight, fast alternative to the Streamlit UI for running
   - 40 WRDS factors across 8 groups with hover tooltips and default directions (*Higher is better* / *Lower is better*)
   - Starter presets (Quality + Value, Momentum + Quality, Low-Vol Value)
   - Semi-annual, Quarterly, and Monthly rebalancing
+  - **Weighting:** Equal Weight, Market Cap Weight, or Rank Weight (more money to higher-ranked stocks; needs
+    at least one factor)
   - **Hold size:** Top X% of ranked stocks, fixed Top N stocks, or Top 100% (whole filtered universe)
   - **4-level GICS filter:** Sector (11), Industry Group (27), Industry (83), or Sub-Industry (206), plus Fossil Fuel exclusion
   - **Liquidity limit** (20%, 10%, 5% of daily dollar volume) and **Trading costs** (0–500 bps)
@@ -75,7 +77,7 @@ Open `http://127.0.0.1:8000` in your browser:
 1. Open **F1 Analysis**.
 2. Choose a **Starter Preset** (e.g., *Quality + Value*) or click individual factor pills across the 8 groups. Hover any pill to read its definition.
 3. For each selected factor, toggle **Higher is better** (`top`) or **Lower is better** (`bottom`).
-4. Adjust sidebar parameters: rebalancing frequency, equal vs. market-cap weighting, Mixing vs. Integrating, fossil fuel exclusion, 4-level GICS filter, hold size (Top X% / Top N / Top 100%), liquidity limit, trading costs, and start/end year.
+4. Adjust sidebar parameters: rebalancing frequency, Equal / Market Cap / Rank weighting, Mixing vs. Integrating, fossil fuel exclusion, 4-level GICS filter, hold size (Top X% / Top N / Top 100%), liquidity limit, trading costs, and start/end year.
 5. Optionally enter a **Run Name** and **Notes** in the sticky bottom bar.
 
 ### Running a Backtest

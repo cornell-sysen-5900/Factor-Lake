@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, svg_charts
+from fl_web import catalog, labels, svg_charts
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -50,6 +50,7 @@ def _default_ui_state() -> Dict[str, Any]:
         "end_year": catalog.WRDS_LAST_YEAR,
         "initial_aum": 1000.0,
         "use_market_cap_weight": False,
+        "use_rank_weight": False,
         "factor_combination": "mixing",
         "restrict_fossil_fuels": False,
         "sector_filter_enabled": False,
@@ -131,6 +132,7 @@ def create_app(
         return str(int(number)) if number.is_integer() else repr(number)
 
     templates.env.filters["num"] = num
+    templates.env.globals["describe_weighting"] = labels.describe_weighting
 
     def get_skin(request: Request) -> str:
         q = request.query_params.get("skin")
@@ -177,6 +179,7 @@ def create_app(
             "end_year": int(st["end_year"]),
             "initial_aum": float(st["initial_aum"]),
             "use_market_cap_weight": bool(st["use_market_cap_weight"]),
+            "use_rank_weight": bool(st["use_rank_weight"]),
             "factor_combination": st["factor_combination"],
             "restrict_fossil_fuels": bool(st["restrict_fossil_fuels"]),
             "selected_sectors": None,
@@ -191,6 +194,9 @@ def create_app(
 
     def can_submit(st: Dict[str, Any]) -> Tuple[bool, str]:
         has_factors = len(st["selected_factors"]) > 0
+        if st["use_rank_weight"] and not has_factors:
+            # Rank Weight ranks by the factors, so it needs one even at Top 100%
+            return False, catalog.RANK_WEIGHT_NEEDS_FACTOR
         whole = st["hold_mode"] == "pct" and holds_whole_filter(st["top_pct"], None)
         if not has_factors and not whole:
             return False, "Select at least one factor to run (or set Hold to Top 100%)."
@@ -215,6 +221,9 @@ def create_app(
             "st": st,
             "lambda_name": lambda_invoker.function_name,
             "frequencies": catalog.WRDS_FREQUENCY_LABELS,
+            "weightings": [(key, catalog.WEIGHTING_OPTION_LABELS[key]) for key in catalog.WEIGHTINGS],
+            "weighting": labels.weighting_key(st),
+            "rank_weight_rule": catalog.RANK_WEIGHT_RULE,
             "liquidity_limits": catalog.LIQUIDITY_LIMITS,
             "gics_levels": [(lvl, catalog.GICS_LEVEL_LABELS[lvl]) for lvl in catalog.GICS_LEVEL_ORDER],
             "gics_options": gics_options,
@@ -582,8 +591,9 @@ def create_app(
         params = await parse_form(request)
         if "frequency" in params and params["frequency"][0] in catalog.WRDS_FREQUENCIES:
             st["frequency"] = params["frequency"][0]
-        if "use_market_cap_weight" in params:
-            st["use_market_cap_weight"] = params["use_market_cap_weight"][0] == "mcap"
+        if "weighting" in params and params["weighting"][0] in catalog.WEIGHTINGS:
+            st["use_market_cap_weight"] = params["weighting"][0] == "mcap"
+            st["use_rank_weight"] = params["weighting"][0] == "rank"
         if "factor_combination" in params and params["factor_combination"][0] in catalog.FACTOR_COMBINATIONS:
             st["factor_combination"] = params["factor_combination"][0]
         if "has_sidebar" in params:
@@ -764,6 +774,7 @@ def create_app(
                 selected_sectors=rec["job"].get("selected_sectors") or None,
                 gics_filter=rec["job"].get("gics_filter"),
                 trading_cost_bps=rec["job"].get("trading_cost_bps", 0.0),
+                use_rank_weight=bool(rec["job"].get("use_rank_weight", False)),
                 cohort_pct=pct,
             )
             result, _ = lambda_invoker.invoke_job(job)
@@ -804,6 +815,7 @@ def create_app(
                 gics_filter=rec["job"].get("gics_filter"),
                 top_pct=rec["job"].get("top_pct"),
                 top_n=rec["job"].get("top_n"),
+                use_rank_weight=bool(rec["job"].get("use_rank_weight", False)),
                 rebalance_date=rebal_date,
             )
             result, _ = lambda_invoker.invoke_job(job)
@@ -896,6 +908,7 @@ def create_app(
         st["end_year"] = job["end_year"]
         st["initial_aum"] = job["initial_aum"]
         st["use_market_cap_weight"] = job["use_market_cap_weight"]
+        st["use_rank_weight"] = bool(job.get("use_rank_weight", False))
         st["factor_combination"] = job["factor_combination"]
         st["restrict_fossil_fuels"] = job["restrict_fossil_fuels"]
         st["trading_cost_bps"] = int(job.get("trading_cost_bps", 0))

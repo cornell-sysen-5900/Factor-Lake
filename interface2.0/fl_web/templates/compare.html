@@ -45,6 +45,10 @@
           <td>Frequency</td>
           {% for d in compared %}<td>{{ d.record.job.get('frequency', 'Annual') }}</td>{% endfor %}
         </tr>
+        <tr>
+          <td>Weighting</td>
+          {% for d in compared %}<td>{{ describe_weighting(d.record.job) }}</td>{% endfor %}
+        </tr>
         {% for idx in range(5) %}
         <tr>
           <td>{{ compared[0].kpis[idx].label }}</td>

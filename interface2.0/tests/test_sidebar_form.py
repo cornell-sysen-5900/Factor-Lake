@@ -107,7 +107,7 @@ def test_real_form_with_changed_values_reaches_the_job(sync_app):
         submitted_fields(form),
         frequency="monthly", start_year=2010, end_year=2020, initial_aum=250000,
         trading_cost_bps=25, liquidity_limit="10.0", factor_combination="integrating",
-        use_market_cap_weight="mcap", restrict_fossil_fuels="1",
+        weighting="mcap", restrict_fossil_fuels="1",
     ))
     form = _post_sidebar(client, form, with_values(submitted_fields(form), hold_mode="count"))
     form = _post_sidebar(client, form, with_values(submitted_fields(form), top_n=20))

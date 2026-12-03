@@ -29,6 +29,33 @@ WRDS_FREQUENCY_LABELS: Dict[str, str] = {
 }
 WRDS_DEFAULT_FREQUENCY = "quarterly"
 FACTOR_COMBINATIONS: Tuple[str, ...] = ("mixing", "integrating")
+# Portfolio weightings (src/wrds_engine.run_wrds_backtest): the sidebar's key, the job flag
+# that selects it (None: neither flag set), the sidebar label and the name results use.
+WEIGHTINGS: Tuple[str, ...] = ("equal", "mcap", "rank")
+DEFAULT_WEIGHTING = "equal"
+WEIGHTING_JOB_FLAGS: Dict[str, Any] = {"equal": None, "mcap": "use_market_cap_weight", "rank": "use_rank_weight"}
+WEIGHTING_OPTION_LABELS: Dict[str, str] = {
+    "equal": "Equal Weight",
+    "mcap": "Market Cap Weight",
+    "rank": "Rank Weight",
+}
+WEIGHTING_RESULT_LABELS: Dict[str, str] = {
+    "equal": "Equal Weighted",
+    "mcap": "Market Cap Weighted",
+    "rank": "Rank Weighted",
+}
+RANK_WEIGHT_NEEDS_FACTOR = (
+    "Rank Weight needs at least one factor to rank the stocks by. Add a factor, or choose "
+    "Equal Weight or Market Cap Weight."
+)
+RANK_WEIGHT_RULE = (
+    "Higher-ranked stocks get more money: of n ranked stocks, rank 1 gets n points, rank 2 gets n − 1, "
+    "and so on down to 1 point for the last; each stock's weight is its points over the total."
+)
+# Keys a WRDS job has only when they are set (src/wrds_jobs.WRDS_OPTIONAL_JOB_FIELDS)
+WRDS_OPTIONAL_JOB_FIELDS: Tuple[str, ...] = (
+    "trading_cost_bps", "gics_filter", "top_n", "liquidity_limit", "use_rank_weight",
+)
 LIQUIDITY_LIMITS: Tuple[float, ...] = (20.0, 10.0, 5.0)
 GICS_LEVEL_ORDER: Tuple[str, ...] = ("sector", "industry_group", "industry", "sub_industry")
 GICS_LEVEL_LABELS: Dict[str, str] = {

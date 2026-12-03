@@ -46,7 +46,7 @@
     <strong>Period:</strong> {{ job.start_year }}–{{ job.end_year }} |
     <strong>Initial AUM:</strong> ${{ '{:,.0f}'.format(job.initial_aum) }} |
     <strong>Combination:</strong> {{ job.factor_combination }} |
-    <strong>Weighting:</strong> {{ 'Market Cap' if job.use_market_cap_weight else 'Equal' }}
+    <strong>Weighting:</strong> {{ describe_weighting(job) }}
     {% if job.get('top_n') %} | <strong>Hold:</strong> Top {{ job.top_n }} stocks{% else %} | <strong>Hold:</strong> Top {{ job.top_pct }}%{% endif %}
     {% if job.get('trading_cost_bps') %} | <strong>Cost:</strong> {{ job.trading_cost_bps }} bps{% endif %}
     {% if job.get('liquidity_limit') %} | <strong>Liquidity:</strong> Max {{ job.liquidity_limit }}% ADV{% endif %}

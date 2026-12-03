@@ -54,6 +54,7 @@ def validate_and_build_wrds_job(
     end_year: int = catalog.WRDS_LAST_YEAR,
     initial_aum: float = 1000.0,
     use_market_cap_weight: bool = False,
+    use_rank_weight: bool = False,
     factor_combination: str = "mixing",
     restrict_fossil_fuels: bool = False,
     selected_sectors: Optional[List[str]] = None,
@@ -92,6 +93,10 @@ def validate_and_build_wrds_job(
 
     if not isinstance(use_market_cap_weight, bool) or not isinstance(restrict_fossil_fuels, bool):
         raise ValidationError("Boolean flags must be true or false.")
+    if not isinstance(use_rank_weight, bool):
+        raise ValidationError("use_rank_weight must be true or false.")
+    if use_rank_weight and use_market_cap_weight:
+        raise ValidationError("Choose one weighting: market cap or rank, not both.")
 
     # Hold size rules
     effective_top_n = top_n if kind != "cohort" else None
@@ -132,6 +137,8 @@ def validate_and_build_wrds_job(
         resolved_dirs[col] = direction
         resolved_labels[col] = label
 
+    if not resolved_cols and use_rank_weight:
+        raise ValidationError("Rank weighting needs at least one factor to rank the stocks by.")
     if not resolved_cols and (kind == "cohort" or not holds_whole_filter(effective_top_pct, effective_top_n)):
         raise ValidationError("Select at least one factor (unless holding 100% of the filter).")
 
@@ -200,6 +207,9 @@ def validate_and_build_wrds_job(
         job["top_n"] = effective_top_n
     if norm_liquidity is not None:
         job["liquidity_limit"] = norm_liquidity
+    if use_rank_weight:
+        # Only rank weighted jobs have the key, so other jobs keep their saved-result IDs
+        job["use_rank_weight"] = True
     if kind != "ranked" and float(trading_cost_bps) > 0:
         job["trading_cost_bps"] = float(trading_cost_bps)
     return job
