@@ -1,5 +1,5 @@
 {% if preview.status != 'ok' %}
-<div class="alert info">{{ preview.get('message', 'WRDS sample rows are not available.') }}</div>
+<div class="alert info">{{ preview.get('message') or preview_disabled_message }}</div>
 {% else %}
 {% set p = preview.preview %}
 <div class="card" style="padding:0">

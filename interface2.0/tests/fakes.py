@@ -80,6 +80,9 @@ class FakeBacktestInvoker(BacktestLambdaInvoker):
         self.result_factory = result_factory
         self.calls: List[Dict[str, Any]] = []
         self.event_calls: List[Tuple[str, Dict[str, Any]]] = []
+        self.preview_calls: List[Optional[Dict[str, Any]]] = []
+        # What the Lambda's own gate answers: "ok" (rows) or "disabled"
+        self.preview_status = "ok"
 
     def invoke_job(self, job: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         self.calls.append(job)
@@ -117,6 +120,9 @@ class FakeBacktestInvoker(BacktestLambdaInvoker):
         }
 
     def invoke_preview(self, gics_filter: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        self.preview_calls.append(gics_filter)
+        if self.preview_status != "ok":
+            return {"status": self.preview_status, "message": "Lambda-side message"}
         return {
             "status": "ok",
             "preview": {

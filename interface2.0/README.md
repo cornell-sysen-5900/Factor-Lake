@@ -17,7 +17,9 @@ Interface 2.0 is a lightweight, fast alternative to the Streamlit UI for running
   - **4-level GICS filter:** Sector (11), Industry Group (27), Industry (83), or Sub-Industry (206), plus Fossil Fuel exclusion
   - **Liquidity limit** (20%, 10%, 5% of daily dollar volume) and **Trading costs** (0–500 bps)
   - **Factor Risk** (Fama-French 5-Factor + Momentum Newey-West regression)
-  - **Gated WRDS Data Preview** (10-company sample via the existing backtest Lambda)
+  - **Gated WRDS Data Preview** (10-company sample via the existing backtest Lambda). Off by default: rows are
+    shown only when this app's `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` is `true` and the Lambda's own flag is on.
+    Otherwise the Data Viewer says "WRDS sample rows aren't available yet.", as the Streamlit app does.
 - **Read-only Legacy support:** Open and compare older saved Legacy S3 analysis IDs without running new Legacy backtests.
 - **No chart library:** Growth of \$1 (with benchmark selector: IWM / IWO / IWN), Drawdown, Yearly Returns Heatmap, and Top vs Bottom Cohorts are rendered as crisp server-side SVG directly from real backtest outputs.
 - **Asynchronous execution:** `POST /runs` returns immediately (`202 Accepted`) and the UI polls `GET /runs/{id}` every 2 seconds through stages (*Loading data* → *Ranking* → *Rebalancing* → *Metrics*), with exact error reporting, timeout detection, and a one-click **Re-run** button.
@@ -196,6 +198,8 @@ Never hard-code account-specific values. Pass them via `-c` flags (or a local, g
 - `reserved_concurrency` — Lambda reserved concurrency limit (default: `5`)
 - `throttle_rate_limit` / `throttle_burst_limit` — API Gateway stage throttle (default: `20` / `40`)
 - `lambda_timeout_minutes` — Web/Worker Lambda timeout, 1–15 minutes (default: `15`)
+- `preview_approved` — `true` sets `FACTOR_LAKE_WRDS_PREVIEW_APPROVED=true` on the Web Lambda, after the
+  preview is approved (default: off; see `DOCS/WRDS_DATA_PREVIEW_ADMIN.md`)
 
 ### Build the Lambda Bundle
 ```bash
@@ -283,6 +287,7 @@ No AWS keys, tokens, or secrets are stored in code, tests, logs, or this README.
 | `FACTOR_LAKE_S3_BUCKET` | `""` | Name of the existing read-only S3 data bucket |
 | `FACTOR_LAKE_S3_PREFIX` | `factor-lake-data` | S3 key prefix for saved analyses & scoreboard |
 | `RUNS_TABLE_NAME` | `""` (in-memory) | DynamoDB table name for async run state (set by CDK) |
+| `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` | `""` (off) | `true` lets the Data Viewer ask the Lambda for sample rows |
 | `RUN_MODE` | `worker` | `worker` (self-invoking Lambda / local thread) or `event_s3_poll` |
 | `AWS_DEFAULT_REGION` | `us-east-1` | AWS region for boto3 clients |
 | `AWS_LAMBDA_FUNCTION_NAME` | *(set by AWS)* | Used by `RunCoordinator` to self-invoke in AWS |

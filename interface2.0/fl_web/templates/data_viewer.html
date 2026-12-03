@@ -2,6 +2,9 @@
 
 {% block content %}
 <h2 style="margin-top:0">Data Viewer (Gated WRDS Preview)</h2>
+{% if not preview_on %}
+<div class="alert info">{{ preview_disabled_message }}</div>
+{% else %}
 <div class="hint" style="margin-bottom:10px">
   Fetches up to 10 bounded WRDS sample rows (each a different company) from the existing backtest Lambda
   using the active sidebar GICS filter. No CSV download is offered.
@@ -16,6 +19,7 @@
   </button>
   <span class="htmx-indicator">fetching sample…</span>
 </div>
+{% endif %}
 
 <div id="preview-box">
   {% if preview %}{% include "partials/preview_table.html" %}{% endif %}

@@ -210,9 +210,10 @@ def test_readonly_legacy_saved_analysis_open_and_compare():
     assert "WRDS ROE" in cmp.text
 
 
-def test_data_viewer_gated_preview(sync_app):
+def test_data_viewer_gated_preview(sync_app, monkeypatch):
     app, _, _ = sync_app
     client = TestClient(app)
+    monkeypatch.setenv("FACTOR_LAKE_WRDS_PREVIEW_APPROVED", "true")
 
     preview = client.post("/partials/preview")
     assert preview.status_code == 200

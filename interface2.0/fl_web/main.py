@@ -32,6 +32,15 @@ from fl_web.validation import ValidationError, holds_whole_filter, validate_and_
 
 BASE_DIR = Path(__file__).resolve().parent
 MAX_SESSIONS = 256
+# The Data Viewer's own release gate, as in the Streamlit app (src/wrds_preview.py): sample
+# rows are shown only when this is "true" here AND the backtest Lambda's flag is on.
+PREVIEW_APPROVAL_ENV = "FACTOR_LAKE_WRDS_PREVIEW_APPROVED"
+PREVIEW_DISABLED_MESSAGE = "WRDS sample rows aren't available yet."
+
+
+def preview_approved() -> bool:
+    """True only when this app's own preview flag is "true". Off by default."""
+    return os.environ.get(PREVIEW_APPROVAL_ENV, "").strip().lower() == "true"
 
 
 def _default_ui_state() -> Dict[str, Any]:
@@ -461,7 +470,12 @@ def create_app(
     def data_viewer_page(request: Request):
         sid, st = get_session(request)
         skin = get_skin(request)
-        ctx = {**base_ctx(request, st, "Data Viewer", skin), "preview": None}
+        ctx = {
+            **base_ctx(request, st, "Data Viewer", skin),
+            "preview": None,
+            "preview_on": preview_approved(),
+            "preview_disabled_message": PREVIEW_DISABLED_MESSAGE,
+        }
         resp = templates.TemplateResponse(request=request, name="data_viewer.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
@@ -837,13 +851,19 @@ def create_app(
     @app.post("/partials/preview", response_class=HTMLResponse)
     async def wrds_preview_partial(request: Request):
         sid, st = get_session(request)
-        gics_filter = (
-            {"level": st["gics_level"], "codes": list(st["gics_codes"])}
-            if st["sector_filter_enabled"] and st["gics_codes"]
-            else None
-        )
-        payload = lambda_invoker.invoke_preview(gics_filter)
-        ctx = {"request": request, "preview": payload}
+        if not preview_approved():
+            # Gate closed here: the Lambda is not asked, whatever its own flag says
+            payload = {"status": "disabled", "message": PREVIEW_DISABLED_MESSAGE}
+        else:
+            gics_filter = (
+                {"level": st["gics_level"], "codes": list(st["gics_codes"])}
+                if st["sector_filter_enabled"] and st["gics_codes"]
+                else None
+            )
+            payload = lambda_invoker.invoke_preview(gics_filter)
+            if payload.get("status") == "disabled":
+                payload = {"status": "disabled", "message": PREVIEW_DISABLED_MESSAGE}
+        ctx = {"request": request, "preview": payload, "preview_disabled_message": PREVIEW_DISABLED_MESSAGE}
         resp = templates.TemplateResponse(request=request, name="partials/preview_table.html", context=ctx)
         return attach_cookies(resp, sid, get_skin(request))
 

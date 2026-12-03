@@ -39,6 +39,8 @@ class FactorLakeInterface2Stack(Stack):
         throttle_rate = float(self.node.try_get_context("throttle_rate_limit") or 20)
         throttle_burst = int(self.node.try_get_context("throttle_burst_limit") or 40)
         timeout_minutes = min(15, max(1, int(self.node.try_get_context("lambda_timeout_minutes") or 15)))
+        # The Data Viewer's own gate: off unless the context says true (after approval)
+        preview_approved = str(self.node.try_get_context("preview_approved") or "").strip().lower() == "true"
 
         if not backtest_lambda_name or not data_bucket_name:
             raise ValueError("CDK context must provide 'backtest_lambda_name' and 'data_bucket'.")
@@ -77,6 +79,7 @@ class FactorLakeInterface2Stack(Stack):
                 "FACTOR_LAKE_S3_BUCKET": data_bucket_name,
                 "FACTOR_LAKE_S3_PREFIX": data_prefix,
                 "RUN_MODE": "worker",
+                **({"FACTOR_LAKE_WRDS_PREVIEW_APPROVED": "true"} if preview_approved else {}),
             },
         )
 
