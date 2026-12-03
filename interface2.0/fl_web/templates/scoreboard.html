@@ -4,41 +4,72 @@
 <div class="top" style="margin-bottom:10px">
   <div>
     <h2 style="margin:0">Scoreboard</h2>
-    <div class="hint">Ranked from S3 object metadata scores and completed runs in this session.</div>
+    <div class="hint">Every saved analysis, everyone's, ranked by the scores saved with it. Nothing is rerun.</div>
   </div>
   <form action="{{ url('/scoreboard') }}" method="get" class="act">
     <label class="hint" for="rank_by">Rank by:</label>
     <select id="rank_by" name="rank_by" onchange="this.form.submit()" style="width:auto">
-      {% for opt in ('sharpe', 'cagr', 'max_drawdown', 'win_rate') %}
-      <option value="{{ opt }}" {% if opt == rank_by %}selected{% endif %}>{{ opt | upper }}</option>
+      {% for m in metrics %}
+      <option value="{{ m.key }}" {% if m.key == rank_by %}selected{% endif %}>{{ m.name }}</option>
       {% endfor %}
     </select>
+    <label class="hint" for="source">Data source:</label>
+    <select id="source" name="source" onchange="this.form.submit()" style="width:auto">
+      <option value="wrds" {% if source == 'wrds' %}selected{% endif %}>WRDS</option>
+      <option value="all" {% if source == 'all' %}selected{% endif %}>WRDS and Legacy</option>
+    </select>
+    {% if show_all %}<input type="hidden" name="show" value="all">{% endif %}
+    <button type="submit" name="refresh" value="1" class="btn sm">Refresh</button>
   </form>
 </div>
 
-{% if not entries %}
+{% if error %}
+<div class="alert err">{{ error }}</div>
+{% endif %}
+
+{% if not rows %}
 <div class="alert info">No scored analyses found yet. Run a strategy in <a href="{{ url('/') }}">F1 Analysis</a>.</div>
 {% else %}
+<div class="hint" style="margin-bottom:8px">
+  Showing {{ rows | length }} of {{ board.rows | length }} ranked analyses.
+  {% if not show_all and board.rows | length > rows | length %}
+  <a href="{{ url('/scoreboard?rank_by=' ~ rank_by ~ '&source=' ~ source ~ '&show=all') }}">Show all</a>
+  {% endif %}
+  {% if board.folded %}{{ board.folded }} repeat(s) of the same strategy are shown once.{% endif %}
+  {% if board.other_source %}{{ board.other_source }} Legacy analyses are hidden by the data source choice.{% endif %}
+  {% if board.unscored %}{{ board.unscored }} older analyses have no saved scores and are left out.{% endif %}
+  The saved scores are read at most once a minute.
+</div>
+<div id="scoreboard-open-msg"></div>
 <div class="card" style="padding:0">
   <div class="scroll-x">
     <table class="dense">
       <thead>
         <tr>
-          <th>Rank</th><th>Summary</th><th>Mode</th><th>Sharpe</th><th>CAGR</th><th>Max DD</th><th>Win Rate</th><th>ID</th>
+          <th>Rank</th><th>Analysis</th><th>Source</th><th>Period</th>
+          {% for m in metrics %}<th>{{ m.name }}</th>{% endfor %}
+          <th>Saved (UTC)</th><th>ID</th><th></th>
         </tr>
       </thead>
       <tbody>
-        {% for e in entries %}
-        {% set m = (e.get('scores') or {}).get('metrics') or {} %}
+        {% for row in rows %}
         <tr>
-          <td>#{{ loop.index }}</td>
-          <td style="text-align:left">{{ e.summary or 'Analysis' }}</td>
-          <td>{{ ((e.get('scores') or {}).get('mode') or 'wrds') | upper }}</td>
-          <td>{{ '{:.3f}'.format(m.sharpe) if m.get('sharpe') is not none else '—' }}</td>
-          <td>{{ '{:.2%}'.format(m.cagr) if m.get('cagr') is not none else '—' }}</td>
-          <td>{{ '{:.2%}'.format(m.max_drawdown) if m.get('max_drawdown') is not none else '—' }}</td>
-          <td>{{ '{:.1%}'.format(m.win_rate) if m.get('win_rate') is not none else '—' }}</td>
-          <td class="mono">{{ e.analysis_id[:10] }}</td>
+          <td>{% if row.rank %}#{{ row.rank }}{% else %}n/a{% endif %}</td>
+          <td style="text-align:left;white-space:normal;min-width:260px">{{ row.summary }}</td>
+          <td>{{ row.source }}</td>
+          <td>{{ row.period }}</td>
+          {% for cell in row.cells %}
+          <td class="{{ 'best-cell' if metrics[loop.index0].key == rank_by and row.rank == 1 else '' }}">{{ cell }}</td>
+          {% endfor %}
+          <td>{{ row.saved }}</td>
+          <td class="mono">{{ row.analysis_id[:8] }}</td>
+          <td>
+            <button type="button" class="btn sm"
+                    hx-post="{{ url('/partials/results/open') }}"
+                    hx-vals='{"analysis_id": "{{ row.analysis_id }}"}'
+                    hx-target="#scoreboard-open-msg"
+                    hx-swap="innerHTML">Open</button>
+          </td>
         </tr>
         {% endfor %}
       </tbody>

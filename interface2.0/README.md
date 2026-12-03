@@ -148,7 +148,7 @@ interface2.0/
 | `GET /` | **F1 Analysis** page (strategy builder) |
 | `GET /results` | **F2 Results** page (`?run_id=...&bench=benchmark\|growth\|value`) |
 | `GET /compare` | **F3 Compare** page (side-by-side runs) |
-| `GET /scoreboard` | **F4 Scoreboard** page (`?rank_by=sharpe\|cagr\|max_drawdown\|win_rate`) |
+| `GET /scoreboard` | **F4 Scoreboard** page: every saved WRDS analysis ranked like the Streamlit scoreboard (`?rank_by=sharpe\|cagr\|outperformance\|max_drawdown\|volatility\|win_rate\|total_return\|final_value`, `&source=wrds\|all`, `&show=all`, `&refresh=1`) |
 | `GET /data-viewer` | **F5 Data Viewer** page (gated 10-company WRDS preview) |
 | `GET /about` | **F6 About** page (methodology & 40-factor reference) |
 | `POST /runs` | Validate strategy, create run record, dispatch async worker (`202 Accepted`) |

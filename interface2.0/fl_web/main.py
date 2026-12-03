@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, labels, svg_charts
+from fl_web import catalog, labels, scoreboard, svg_charts
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -26,7 +26,7 @@ from fl_web.run_store import (
     RunStore,
 )
 from fl_web.runner import BacktestLambdaInvoker, RunCoordinator
-from fl_web.storage import ReadOnlyS3Store, SavedAnalysisNotFoundError
+from fl_web.storage import ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
 from fl_web.strategy_io import export_strategy_json, import_strategy_json
 from fl_web.validation import ValidationError, holds_whole_filter, validate_and_build_wrds_job
 
@@ -444,34 +444,29 @@ def create_app(
         return attach_cookies(resp, sid, skin)
 
     @app.get("/scoreboard", response_class=HTMLResponse)
-    def scoreboard_page(request: Request, rank_by: str = "sharpe"):
+    def scoreboard_page(request: Request, rank_by: str = scoreboard.DEFAULT_RANK, source: str = "wrds",
+                        show: str = "", refresh: str = ""):
         sid, st = get_session(request)
         skin = get_skin(request)
-        entries = readonly_s3.list_scoreboard_entries(limit=30)
-        # Also include completed runs in this session's store
-        for rid in st["saved_run_ids"]:
-            rec = resolve_saved_run(st, rid)
-            if rec and rec.get("result"):
-                res = rec["result"]
-                entries.append({
-                    "analysis_id": rec.get("analysis_id") or rid,
-                    "summary": rec.get("name") or ", ".join(rec["job"].get("factors", [])),
-                    "scores": {
-                        "mode": rec["job"].get("data_mode", "wrds"),
-                        "frequency": rec["job"].get("frequency", "quarterly"),
-                        "metrics": {
-                            "sharpe": res.get("sharpe_portfolio"),
-                            "cagr": res.get("cagr"),
-                            "max_drawdown": res.get("max_drawdown_portfolio"),
-                            "win_rate": res.get("win_rate"),
-                        },
-                    },
-                })
-        entries.sort(
-            key=lambda e: float((e.get("scores") or {}).get("metrics", {}).get(rank_by) or -999.0),
-            reverse=True,
-        )
-        ctx = {**base_ctx(request, st, "Scoreboard", skin), "entries": entries, "rank_by": rank_by}
+        rank_by = rank_by if rank_by in scoreboard.METRICS_BY_KEY else scoreboard.DEFAULT_RANK
+        source = source if source in scoreboard.SOURCES else "wrds"
+        error = None
+        try:
+            listing = readonly_s3.list_scored_analyses(refresh=bool(refresh))
+        except SavedAnalysisListError as exc:
+            listing, error = {"entries": [], "total": 0}, str(exc)
+        board = scoreboard.build_scoreboard(listing["entries"], rank_by=rank_by, source=source)
+        show_all = show == "all"
+        ctx = {
+            **base_ctx(request, st, "Scoreboard", skin),
+            "board": board,
+            "rows": board["rows"] if show_all else board["rows"][: scoreboard.TOP_ROWS],
+            "show_all": show_all,
+            "metrics": scoreboard.METRICS,
+            "rank_by": rank_by,
+            "source": source,
+            "error": error,
+        }
         resp = templates.TemplateResponse(request=request, name="scoreboard.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
