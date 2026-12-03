@@ -141,7 +141,7 @@ Each uncached backtest is one Lambda invocation of a few seconds. A cold start a
 
 ## 9. WRDS mode
 
-WRDS backtests (see the user guide, section 15, and `DOCS/WRDS_MODE_DESIGN.md`) are the only kind the app runs. Every job it sends has `data_mode: "wrds"` and goes to `src/wrds_service.py`.
+WRDS backtests (see the [user guide](FACTOR_LAKE_USER_GUIDE.md) and `DOCS/WRDS_MODE_DESIGN.md`) are the only kind the app runs. Every job it sends has `data_mode: "wrds"` and goes to `src/wrds_service.py`.
 
 - **Data.** The function reads three files under `factor-lake-data/wrds_2026_11/` (`factor_panel_monthly`, `returns_monthly`, `market_monthly`; the panel runs from 2002-07), only the columns it needs, once per container. The folder is set by the function's `FACTOR_LAKE_WRDS_DIR` variable (the deploy script's `--wrds-dir`, which defaults to `DEFAULT_WRDS_DIR` in `src/wrds_data.py`, as CI deploys it). A new WRDS pull goes into a new folder; the previous one, `wrds_2026_10/`, stays for rollback (set `DEFAULT_WRDS_DIR` back and merge).
 - **Cache.** The key hashes the job, the S3 ETags of the three files and a WRDS code version. Legacy keeps its own code version, so WRDS changes never recompute Legacy results.
@@ -225,7 +225,7 @@ Saved results and WRDS holdings both live under `factor-lake-data/backtest-resul
 
 ## 10. Trading costs
 
-Both job types take an optional **`trading_cost_bps`**: the cost of every buy and sell in basis points of its value, a number from 0 to 500 (anything else is refused with a readable error). The engines charge it on each rebalance's turnover; see the user guide, section 16, and `src/trading_costs.py`.
+Both job types take an optional **`trading_cost_bps`**: the cost of every buy and sell in basis points of its value, a number from 0 to 500 (anything else is refused with a readable error). The engines charge it on each rebalance's turnover; see [Trading costs](FACTOR_LAKE_USER_GUIDE.md#trading-costs) in the user guide and `src/trading_costs.py`.
 
 ```json
 {"kind": "backtest", "data_mode": "wrds", "factors": ["f_roe", "mom_12_1"], "...": "...", "trading_cost_bps": 25.0}
@@ -268,7 +268,7 @@ Deployed to `sysen5900-factor-lake-backtest-dev` with `--leave-lifecycle-rules` 
 
 ## 11. Scoreboard scores
 
-The Scoreboard tab (user guide, section 18) ranks every saved analysis without downloading any. When the Lambda saves an analysis (`kind` `backtest`, Legacy or WRDS), it adds its **scores** to the result's S3 metadata, next to `kind` and `summary` (`src/analysis_scores.py`). For example (numbers rounded):
+The Scoreboard tab ([user guide](FACTOR_LAKE_USER_GUIDE.md#6-scoreboard), section 6) ranks every saved analysis without downloading any. When the Lambda saves an analysis (`kind` `backtest`, Legacy or WRDS), it adds its **scores** to the result's S3 metadata, next to `kind` and `summary` (`src/analysis_scores.py`). For example (numbers rounded):
 
 ```json
 {"v":1,"mode":"legacy","frequency":"Annual","combination":"mixing","start_year":2002,"end_year":2024,
