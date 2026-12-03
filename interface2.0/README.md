@@ -277,7 +277,7 @@ See [docs/stress-test-report.md](docs/stress-test-report.md) for the mocked stre
 - **Request time limits:** A function URL waits as long as the Lambda runs (up to 15 minutes). Behind API Gateway the limit is 29 seconds, which the synchronous fragments (`/partials/results/{id}/cohort` or `/ranked`) can reach on a cold start.
 - **Worker stuck in `running`:** `RunCoordinator.get_run()` automatically transitions runs that exceed `worker_timeout_seconds` (default 900s) to `timeout` and presents a **Re-run** button.
 - **CORS errors:** Interface 2.0 serves HTML and HTMX fragments from the same origin, so CORS headers are not required for browser usage. If you call `/runs` from an external origin, add FastAPI `CORSMiddleware` scoped to that origin.
-- **IAM `AccessDeniedException`:** Run `python infra/direct/deploy.py --check --function-name <UI function name>`; it lists what the function's role may do. [DEPLOY.md](DEPLOY.md) section 5 lists what it needs.
+- **IAM `AccessDeniedException`:** Run `python infra/direct/deploy.py --check --function-name <UI function name>`; it lists what the function's role may do. [DEPLOY.md](DEPLOY.md), under Access, lists what it needs.
 
 ---
 
