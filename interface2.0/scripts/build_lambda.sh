@@ -11,14 +11,26 @@ BUILD_DIR="$ROOT_DIR/build"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
+PACKAGES=("fastapi>=0.115.0" "jinja2>=3.1.4" "mangum>=0.19.0")
+
 echo "Installing Linux x86_64 Python 3.12 wheels into $BUILD_DIR..."
-python3 -m pip install \
-  --platform manylinux2014_x86_64 \
-  --implementation cp \
-  --python-version 3.12 \
-  --only-binary=:all: \
-  --target "$BUILD_DIR" \
-  "fastapi>=0.115.0" "jinja2>=3.1.4" "mangum>=0.19.0"
+if command -v uv >/dev/null 2>&1; then
+  # uv needs no pip in the environment
+  uv pip install \
+    --python-platform x86_64-manylinux2014 \
+    --python-version 3.12 \
+    --only-binary :all: \
+    --target "$BUILD_DIR" \
+    "${PACKAGES[@]}"
+else
+  python3 -m pip install \
+    --platform manylinux2014_x86_64 \
+    --implementation cp \
+    --python-version 3.12 \
+    --only-binary=:all: \
+    --target "$BUILD_DIR" \
+    "${PACKAGES[@]}"
+fi
 
 echo "Copying fl_web package (code, templates, static assets, GICS catalog)..."
 cp -R "$ROOT_DIR/fl_web" "$BUILD_DIR/fl_web"
