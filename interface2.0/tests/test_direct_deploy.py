@@ -214,10 +214,64 @@ def test_reserved_concurrency_is_optional_and_its_refusal_is_a_warning(session):
     assert session.lam.concurrency[NAME] == 5
 
 
-def test_a_refused_function_url_stops_the_deploy_with_the_aws_error(session):
-    session.lam.denied.add("create_function_url_config")
-    with pytest.raises(Exception, match="AccessDeniedException"):
+# ---- Rolling back a first deploy AWS refuses part-way ------------------------------------------
+
+
+@pytest.mark.parametrize("denied", ["create_function_url_config", "add_permission"])
+def test_a_first_deploy_refused_part_way_is_rolled_back_and_names_the_refused_call(session, denied):
+    session.lam.functions["other-function"] = {"FunctionName": "other-function", "Description": "not ours"}
+    session.lam.denied.add(denied)
+    with pytest.raises(deploy.DeployError) as stopped:
         session.run(*BASE)
+    message = str(stopped.value)
+    assert f"AWS refused {denied}" in message and "AccessDeniedException" in message
+    assert "has been removed again; nothing is left behind" in message
+    assert list(session.lam.functions) == ["other-function"]
+    assert session.lam.urls == {} and session.lam.permissions == {} and session.lam.code == {}
+    assert PASSWORD not in message and PASSWORD not in session.output
+
+
+def test_a_refused_create_function_leaves_nothing_to_roll_back(session):
+    session.lam.denied.add("create_function")
+    with pytest.raises(Exception, match="AccessDeniedException") as stopped:
+        session.run(*BASE)
+    assert not isinstance(stopped.value, deploy.DeployError)
+    assert session.lam.writes() == ["create_function"] and session.lam.functions == {}
+    assert deploy.describe_refusal(stopped.value).startswith("AWS refused create_function: ")
+
+
+def test_a_function_that_lambda_cannot_set_up_is_rolled_back(session, monkeypatch):
+    real = session.lam.get_function_configuration
+
+    def failed(FunctionName):  # noqa: N803
+        return {**real(FunctionName=FunctionName), "State": "Failed", "StateReason": "The role cannot be assumed"}
+    session.lam.create_function = lambda **kwargs: (
+        session.lam.functions.update({kwargs["FunctionName"]: {"Description": kwargs["Description"]}}),
+        monkeypatch.setattr(session.lam, "get_function_configuration", failed))
+    session.lam.delete_function = lambda FunctionName: (  # noqa: N803
+        monkeypatch.setattr(session.lam, "get_function_configuration", real), session.lam.functions.pop(FunctionName))
+    with pytest.raises(deploy.DeployError, match="The role cannot be assumed.*has been removed again"):
+        session.run(*BASE)
+    assert session.lam.functions == {}
+
+
+def test_a_rollback_that_fails_says_what_is_left(session):
+    session.lam.denied.update({"create_function_url_config", "delete_function"})
+    with pytest.raises(deploy.DeployError) as stopped:
+        session.run(*BASE)
+    message = str(stopped.value)
+    assert "AWS refused create_function_url_config" in message
+    assert "could not be removed again (AWS refused delete_function" in message and "--destroy" in message
+    assert NAME in session.lam.functions
+
+
+def test_an_update_that_fails_is_not_rolled_back(session):
+    session.run(*BASE)
+    session.lam.denied.add("update_function_configuration")
+    with pytest.raises(Exception, match="AccessDeniedException") as stopped:
+        session.run(*BASE)
+    assert not isinstance(stopped.value, deploy.DeployError)
+    assert NAME in session.lam.functions and NAME in session.lam.urls          # the earlier deployment stays
 
 
 # ---- The login password ---------------------------------------------------------------------
@@ -437,12 +491,13 @@ def test_purge_runs_deletes_run_records_only(bundle, monkeypatch, which, left):
 
 def test_an_aws_refusal_ends_the_command_with_a_message_not_a_traceback(monkeypatch, capsys):
     def refused(args, client):
-        raise FakeClientError("AccessDeniedException", "CreateFunctionUrlConfig", "not authorized")
+        raise FakeClientError("AccessDeniedException", "CreateFunction",
+                              "not authorized to perform: lambda:CreateFunction")
     monkeypatch.setattr(deploy, "run", refused)
     assert deploy.main(BASE) == 3
     message = capsys.readouterr().err
-    assert "Stopped by AWS" in message and "CreateFunctionUrlConfig" in message
-    assert f"If {NAME} was created before this error, --destroy removes it." in message
+    assert message.startswith("Stopped: AWS refused CreateFunction: ")
+    assert "not authorized to perform: lambda:CreateFunction" in message and "Traceback" not in message
 
     def stopped(args, client):
         raise deploy.DeployError("no bundle")

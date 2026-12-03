@@ -15,7 +15,9 @@ FACTOR_LAKE_APP_PASSWORD in your shell before you deploy (never on the command l
 later deploy without the variable keeps the password the function already has. --no-login
 deploys without a login.
 
-It is safe to run again: it creates what is missing and updates the rest. It only ever
+It is safe to run again: it creates what is missing and updates the rest. When AWS refuses
+a step of a first deploy, the script removes the function it had just created and names the
+refused call. It only ever
 changes or deletes a function whose description says this script created it. --destroy
 removes exactly what a deploy creates: the function URL, its two permissions, and the
 function. The role, the bucket, the backtest Lambda and the function's log group are never
@@ -174,13 +176,45 @@ def deploy(
         lam.create_function(FunctionName=function_name, Code={"ZipFile": package},
                             Architectures=[ui_lambda.ARCHITECTURE], Publish=False, **settings)
         log(f"Created the function {function_name}")
-    else:
-        _refuse_foreign(existing, function_name, "updated")
-        wait_until_ready(lam, function_name, sleep)
-        lam.update_function_code(FunctionName=function_name, ZipFile=package, Publish=False)
-        wait_until_ready(lam, function_name, sleep)
-        lam.update_function_configuration(FunctionName=function_name, **settings)
-        log(f"Updated the function {function_name}")
+        try:
+            return _finish(lam, function_name, True, reserved_concurrency, log, sleep)
+        except Exception as exc:
+            raise _roll_back(lam, function_name, exc, log) from exc
+
+    _refuse_foreign(existing, function_name, "updated")
+    wait_until_ready(lam, function_name, sleep)
+    lam.update_function_code(FunctionName=function_name, ZipFile=package, Publish=False)
+    wait_until_ready(lam, function_name, sleep)
+    lam.update_function_configuration(FunctionName=function_name, **settings)
+    log(f"Updated the function {function_name}")
+    return _finish(lam, function_name, False, reserved_concurrency, log, sleep)
+
+
+def describe_refusal(exc: Exception) -> str:
+    """The AWS call that failed and AWS's own words, which name the denied action."""
+    operation = getattr(exc, "operation_name", "")
+    return f"AWS refused {operation}: {exc}" if operation else str(exc)
+
+
+def _roll_back(lam: Any, function_name: str, cause: Exception, log: Callable[[str], None]) -> "DeployError":
+    """Removes the function this run created after a later step failed. Returns the error to raise."""
+    log(f"A step failed after {function_name} was created; removing it again.")
+    try:
+        destroy(lam, function_name, log)
+    except Exception as exc:
+        return DeployError(
+            f"{describe_refusal(cause)} The function {function_name} was created in this run and could not be "
+            f"removed again ({describe_refusal(exc)}). Run --destroy, or ask an admin to delete it."
+        )
+    return DeployError(
+        f"{describe_refusal(cause)} The function {function_name} was created in this run and has been removed "
+        "again; nothing is left behind."
+    )
+
+
+def _finish(lam: Any, function_name: str, created: bool, reserved_concurrency: int,
+            log: Callable[[str], None], sleep: Callable[[float], None]) -> Dict[str, Any]:
+    """The steps after the function exists: wait for it, then its URL, permissions and concurrency."""
     wait_until_ready(lam, function_name, sleep)
 
     url_settings = {"FunctionName": function_name, "AuthType": ui_lambda.URL_AUTH_TYPE}
@@ -207,7 +241,7 @@ def deploy(
         except Exception as exc:
             warnings.append(f"Reserved concurrency was not set ({error_code(exc) or type(exc).__name__}); "
                             "the function runs without a reservation.")
-    return {"function_name": function_name, "url": url, "created": existing is None, "warnings": warnings}
+    return {"function_name": function_name, "url": url, "created": created, "warnings": warnings}
 
 
 def destroy(lam: Any, function_name: str, log: Callable[[str], None] = print) -> List[str]:
@@ -446,9 +480,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except Exception as exc:
         if not error_code(exc):
             raise
-        # AWS refused a call (for example the keys may not create a function URL)
-        print(f"Stopped by AWS: {exc}", file=sys.stderr)
-        print(f"If {args.function_name} was created before this error, --destroy removes it.", file=sys.stderr)
+        # AWS refused a call before anything was created, or while updating an existing function
+        print(f"Stopped: {describe_refusal(exc)}", file=sys.stderr)
         return 3
 
 
