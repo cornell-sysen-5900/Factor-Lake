@@ -19,6 +19,10 @@ MEMORY_MB = 512
 TIMEOUT_SECONDS = 900
 # The URL is public; the app's own login (FACTOR_LAKE_APP_PASSWORD) is the gate
 URL_AUTH_TYPE = "NONE"
+# The shared password's variable (fl_web.login.PASSWORD_ENV). Both deploy paths refuse a
+# shorter password, and refuse to deploy without one unless told to (the URL is public).
+PASSWORD_ENV = "FACTOR_LAKE_APP_PASSWORD"
+MIN_PASSWORD_LENGTH = 12
 DESCRIPTION = "Factor-Lake Interface 2.0 UI"
 
 DEFAULT_DATA_PREFIX = "factor-lake-data"
@@ -42,10 +46,12 @@ def environment(
     data_prefix: str = DEFAULT_DATA_PREFIX,
     preview_approved: bool = False,
     root_path: str = "",
+    app_password: str = "",
 ) -> Dict[str, str]:
     """
     The function's environment variables. `root_path` stays empty behind a function URL
     (pages at the root); set it only when the function sits behind an API Gateway stage.
+    `app_password` turns the login on; the caller reads it from its own environment.
     """
     if not backtest_lambda_name or not data_bucket:
         raise ValueError("The UI Lambda needs the backtest Lambda's name and the data bucket.")
@@ -59,7 +65,15 @@ def environment(
         env["ROOT_PATH"] = root_path
     if preview_approved:
         env["FACTOR_LAKE_WRDS_PREVIEW_APPROVED"] = "true"
+    if app_password:
+        env[PASSWORD_ENV] = app_password
     return env
+
+
+def check_password(password: str) -> None:
+    """Raises ValueError when the shared password is too short to stand in front of a public URL."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"{PASSWORD_ENV} must be at least {MIN_PASSWORD_LENGTH} characters long.")
 
 
 def role_policy(

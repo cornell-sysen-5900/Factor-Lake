@@ -3,7 +3,10 @@ AWS CDK stack for Factor-Lake Interface 2.0.
 
 Creates ONLY:
 - The UI Lambda (Python 3.12, Mangum; the same function runs the background worker).
-- Its function URL. The URL is public; the app's own login is the gate.
+- Its function URL. The URL is public; the app's own login is the gate. The shared password
+  is the stack parameter AppPassword (NoEcho, at least 12 characters), so it is not in the
+  code, in cdk.json or in the synthesized template. Context `no_login=true` deploys without
+  a login and without the parameter.
 - A role for the function, with the least-privilege policy of infra/ui_lambda.py. When the
   context gives `exec_role_arn`, the function uses that existing role instead and the stack
   creates no IAM resource at all.
@@ -18,7 +21,7 @@ infra/direct/deploy.py creates the same function and URL without CloudFormation.
 import sys
 from pathlib import Path
 
-from aws_cdk import CfnOutput, Duration, Stack
+from aws_cdk import CfnOutput, CfnParameter, Duration, Stack
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
@@ -45,6 +48,28 @@ class FactorLakeInterface2Stack(Stack):
         timeout_minutes = min(15, max(1, int(self.node.try_get_context("lambda_timeout_minutes") or 15)))
         # The Data Viewer's own gate: off unless the context says true (after approval)
         preview_approved = str(self.node.try_get_context("preview_approved") or "").strip().lower() == "true"
+        no_login = str(self.node.try_get_context("no_login") or "").strip().lower() == "true"
+
+        environment = ui_lambda.environment(
+            backtest_lambda_name=backtest_lambda_name,
+            data_bucket=data_bucket_name,
+            data_prefix=data_prefix,
+            preview_approved=preview_approved,
+        )
+        if not no_login:
+            # Given at deploy time (--parameters AppPassword=...); CloudFormation keeps it for
+            # later deploys and never shows it. A deploy without it fails the length check.
+            password = CfnParameter(
+                self,
+                "AppPassword",
+                type="String",
+                no_echo=True,
+                min_length=ui_lambda.MIN_PASSWORD_LENGTH,
+                description="Shared password for the app's login page",
+                constraint_description=f"Give a password of at least {ui_lambda.MIN_PASSWORD_LENGTH} characters, "
+                                       "or deploy with -c no_login=true for a URL anyone can open.",
+            )
+            environment[ui_lambda.PASSWORD_ENV] = password.value_as_string
 
         if exec_role_arn:
             # An existing role: nothing is added to it, and the stack creates no IAM resource
@@ -86,12 +111,7 @@ class FactorLakeInterface2Stack(Stack):
             memory_size=ui_lambda.MEMORY_MB,
             timeout=Duration.minutes(timeout_minutes),
             role=role,
-            environment=ui_lambda.environment(
-                backtest_lambda_name=backtest_lambda_name,
-                data_bucket=data_bucket_name,
-                data_prefix=data_prefix,
-                preview_approved=preview_approved,
-            ),
+            environment=environment,
             **({"reserved_concurrent_executions": reserved_concurrency} if reserved_concurrency > 0 else {}),
         )
 

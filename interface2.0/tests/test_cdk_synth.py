@@ -116,8 +116,9 @@ def test_the_function_is_the_one_the_shared_spec_describes(context):
     assert function["MemorySize"] == ui_lambda.MEMORY_MB
     assert function["Timeout"] == ui_lambda.TIMEOUT_SECONDS
     assert function["Description"] == ui_lambda.DESCRIPTION
-    assert function["Environment"]["Variables"] == ui_lambda.environment(
-        "existing-factor-lake-backtest", "existing-factor-lake-bucket")
+    variables = dict(function["Environment"]["Variables"])
+    assert variables.pop(ui_lambda.PASSWORD_ENV) == {"Ref": "AppPassword"}
+    assert variables == ui_lambda.environment("existing-factor-lake-backtest", "existing-factor-lake-bucket")
     # Pages at the root path, records in S3
     assert "ROOT_PATH" not in function["Environment"]["Variables"]
     assert function["Environment"]["Variables"]["FACTOR_LAKE_RUN_STORE"] == "s3"
@@ -132,6 +133,28 @@ def test_the_function_url_is_public_with_both_permissions_it_needs():
         "Action": "lambda:InvokeFunction", "Principal": "*", "InvokedViaFunctionUrl": True})
     outputs = template.to_json()["Outputs"]
     assert {"AppUrl", "FunctionName"} <= set(outputs)
+
+
+def test_the_login_password_is_a_noecho_parameter_never_a_value_in_the_template():
+    template, _ = _template(exec_role_arn=EXISTING_ROLE)
+    (parameter,) = [p for name, p in template.to_json()["Parameters"].items() if name == "AppPassword"]
+    assert parameter["NoEcho"] is True and parameter["Type"] == "String"
+    assert parameter["MinLength"] == ui_lambda.MIN_PASSWORD_LENGTH       # a deploy without it fails
+    assert "Default" not in parameter
+    assert _function(template)["Environment"]["Variables"][ui_lambda.PASSWORD_ENV] == {"Ref": "AppPassword"}
+
+
+def test_a_password_in_the_shell_does_not_reach_the_template(monkeypatch):
+    monkeypatch.setenv(ui_lambda.PASSWORD_ENV, "correct horse battery staple")
+    template, _ = _template(exec_role_arn=EXISTING_ROLE)
+    assert "correct horse battery staple" not in json.dumps(template.to_json())
+
+
+@pytest.mark.parametrize("value", ["true", True])
+def test_no_login_must_be_asked_for_in_the_context(value):
+    template, _ = _template(exec_role_arn=EXISTING_ROLE, no_login=value)
+    assert "AppPassword" not in template.to_json().get("Parameters", {})
+    assert ui_lambda.PASSWORD_ENV not in _function(template)["Environment"]["Variables"]
 
 
 def test_names_come_from_the_context():
@@ -173,4 +196,5 @@ def test_cdk_json_has_no_account_values_and_only_known_context():
     assert context["backtest_lambda_name"].startswith("REPLACE_WITH")
     assert context["data_bucket"].startswith("REPLACE_WITH")
     assert set(context) <= {"stack_name", "backtest_lambda_name", "data_bucket", "data_prefix", "function_name",
-                            "exec_role_arn", "reserved_concurrency", "lambda_timeout_minutes", "preview_approved"}
+                            "exec_role_arn", "reserved_concurrency", "lambda_timeout_minutes", "preview_approved",
+                            "no_login"}

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-skin="{{ skin or 'terminal' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in · Factor-Lake Interface 2.0</title>
+<link rel="icon" type="image/svg+xml" href="{{ url('/static/favicon.svg') }}">
+<link rel="stylesheet" href="{{ url('/static/theme.css') }}">
+</head>
+<body>
+<main style="max-width:360px;margin:12vh auto;padding:0 16px">
+  <h1>Factor-Lake Interface 2.0</h1>
+  <div class="sub" style="margin-bottom:14px">Enter the shared password to continue.</div>
+  {% if error %}
+  <div class="alert err" role="alert">{{ error }}</div>
+  {% endif %}
+  <form method="post" action="{{ url('/login') }}" class="card">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label class="hint" for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" autofocus required>
+    <button type="submit" class="btn pri" style="margin-top:10px">Sign in</button>
+  </form>
+</main>
+</body>
+</html>

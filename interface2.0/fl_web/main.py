@@ -4,6 +4,7 @@ Server-rendered Jinja2 + HTMX 2.0.4 fragments, server-side SVG charts,
 Terminal & Modern CSS variable skins, and `/prod` stage root_path support.
 """
 
+import asyncio
 import html
 import math
 import os
@@ -14,11 +15,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, compare, labels, scoreboard, svg_charts
+from fl_web import catalog, compare, labels, login, scoreboard, svg_charts
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -109,8 +110,12 @@ def create_app(
     worker_timeout_seconds: float = DEFAULT_WORKER_TIMEOUT_SECONDS,
     self_lambda_name: Optional[str] = None,
     background_launcher: Optional[Any] = None,
+    login_gate: Optional[login.LoginGate] = None,
 ) -> FastAPI:
-    """Factory creating the FastAPI app with injectable dependencies for tests and AWS."""
+    """
+    Factory creating the FastAPI app with injectable dependencies for tests and AWS.
+    The shared-password login is on when `login_gate` is given or FACTOR_LAKE_APP_PASSWORD is set.
+    """
     effective_root = (
         root_path if root_path is not None else os.environ.get("ROOT_PATH", "")
     ).rstrip("/")
@@ -121,6 +126,8 @@ def create_app(
         root_path=effective_root,
     )
     app.add_middleware(StagePathMiddleware, root_path=effective_root)
+    gate = login_gate or login.gate_from_env()
+    app.add_middleware(login.LoginMiddleware, gate=gate, root_path=effective_root)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -143,6 +150,7 @@ def create_app(
     app.state.s3_store = readonly_s3
     app.state.coordinator = coordinator
     app.state.sessions = sessions
+    app.state.login_on = gate is not None
 
     def url(path: str) -> str:
         clean = path if path.startswith("/") else f"/{path}"
@@ -158,6 +166,7 @@ def create_app(
     templates.env.filters["num"] = num
     templates.env.globals["describe_weighting"] = labels.describe_weighting
     templates.env.globals["labels"] = labels
+    templates.env.globals["login_on"] = gate is not None
 
     def get_skin(request: Request) -> str:
         q = request.query_params.get("skin")
@@ -401,7 +410,42 @@ def create_app(
             "root_path": effective_root,
             "backtest_lambda_configured": bool(lambda_invoker.function_name),
             "run_store": run_store.name,
+            "login": gate is not None,
         }
+
+    # ---- Login (shared password; off unless FACTOR_LAKE_APP_PASSWORD is set) --
+
+    def login_page(request: Request, target: str, error: Optional[str] = None, status_code: int = 200):
+        ctx = {"request": request, "skin": get_skin(request), "next": target, "error": error}
+        return templates.TemplateResponse(request=request, name="login.html", context=ctx, status_code=status_code)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request, next: str = ""):  # noqa: A002 - the query parameter is called "next"
+        target = login.safe_next(next, effective_root)
+        if gate is None or gate.cookie_valid(request.cookies.get(login.COOKIE_NAME)):
+            return RedirectResponse(target, status_code=303)
+        return login_page(request, target)
+
+    @app.post("/login", response_class=HTMLResponse)
+    async def login_submit(request: Request):
+        params = await parse_form(request)
+        target = login.safe_next((params.get("next") or [""])[0], effective_root)
+        if gate is None:
+            return RedirectResponse(target, status_code=303)
+        if not gate.password_matches((params.get("password") or [""])[0]):
+            await asyncio.sleep(login.FAILED_LOGIN_DELAY_SECONDS)
+            return login_page(request, target, error=login.WRONG_PASSWORD_MESSAGE, status_code=401)
+        resp = RedirectResponse(target, status_code=303)
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        resp.set_cookie(login.COOKIE_NAME, gate.new_cookie(), max_age=login.SESSION_SECONDS,
+                        httponly=True, samesite="lax", secure=https)
+        return resp
+
+    @app.post("/logout")
+    def logout():
+        resp = RedirectResponse(url("/login"), status_code=303)
+        resp.delete_cookie(login.COOKIE_NAME)
+        return resp
 
     # ---- Page Routes (6 Tabs) ----------------------------------------------
 

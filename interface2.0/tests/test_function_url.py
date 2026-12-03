@@ -18,7 +18,7 @@ from fake_aws import FakeClientError, FakeS3
 from fakes import FakeBacktestInvoker
 from mangum import Mangum
 
-from fl_web import lambda_handler, main, run_store, storage
+from fl_web import lambda_handler, login, main, run_store, storage
 from fl_web.main import create_app
 from fl_web.run_store import InMemoryRunStore, S3RunStore
 from fl_web.runner import RunCoordinator
@@ -262,6 +262,8 @@ def test_the_shared_spec_matches_the_app():
     assert ui_lambda.RUNS_DIR == run_store.RUNS_DIR
     assert ui_lambda.RESULTS_DIR == storage.RESULTS_DIR
     assert ui_lambda.RUN_STORE in run_store.RUN_STORES
+    assert ui_lambda.PASSWORD_ENV == login.PASSWORD_ENV
+    assert ui_lambda.environment("f", "b", app_password="a long password")[login.PASSWORD_ENV] == "a long password"
 
     env = ui_lambda.environment("backtest-fn", "data-bucket", "factor-lake-data/")
     assert env == {

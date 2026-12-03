@@ -40,9 +40,16 @@
         <h1>Factor-Lake Portfolio Analysis</h1>
         <div class="sub">WRDS point-in-time backtests · Saved Legacy analyses remain viewable by ID</div>
       </div>
-      <div class="seg" role="group" aria-label="Skin">
-        <button type="button" data-skin-btn="modern" onclick="setSkin('modern')">Modern</button>
-        <button type="button" data-skin-btn="terminal" onclick="setSkin('terminal')" class="on">Terminal</button>
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="seg" role="group" aria-label="Skin">
+          <button type="button" data-skin-btn="modern" onclick="setSkin('modern')">Modern</button>
+          <button type="button" data-skin-btn="terminal" onclick="setSkin('terminal')" class="on">Terminal</button>
+        </div>
+        {% if login_on %}
+        <form method="post" action="{{ url('/logout') }}">
+          <button type="submit" class="btn sm">Sign out</button>
+        </form>
+        {% endif %}
       </div>
     </div>
 

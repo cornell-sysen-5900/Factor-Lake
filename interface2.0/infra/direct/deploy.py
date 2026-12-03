@@ -10,6 +10,11 @@ no IAM call.
     python infra/direct/deploy.py --role-arn <role ARN> --backtest-lambda <name> --bucket <bucket>
     python infra/direct/deploy.py --destroy
 
+The function URL is public, so the app's login must be on: put the shared password in
+FACTOR_LAKE_APP_PASSWORD in your shell before you deploy (never on the command line). A
+later deploy without the variable keeps the password the function already has. --no-login
+deploys without a login.
+
 It is safe to run again: it creates what is missing and updates the rest. It only ever
 changes or deletes a function whose description says this script created it. --destroy
 removes exactly what a deploy creates: the function URL, its two permissions, and the
@@ -22,12 +27,13 @@ Build the bundle first with scripts/build_lambda.sh. See interface2.0/DEPLOY.md.
 import argparse
 import io
 import json
+import os
 import sys
 import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 INFRA_DIR = Path(__file__).resolve().parent.parent
 INTERFACE_ROOT = INFRA_DIR.parent
@@ -245,6 +251,30 @@ def destroy(lam: Any, function_name: str, log: Callable[[str], None] = print) ->
     return removed
 
 
+def choose_password(environ: Mapping[str, str], existing: Optional[Dict[str, Any]], no_login: bool) -> Tuple[str, str]:
+    """
+    (password, where it comes from) for the function. The deployer's environment wins; else
+    the deployed function keeps the one it has; else the deploy is refused, because the URL
+    is public. --no-login gives ("", ...). The password is never printed.
+    """
+    if no_login:
+        return "", "off (--no-login): anyone with the URL can open the app"
+    given = environ.get(ui_lambda.PASSWORD_ENV, "")
+    if given:
+        try:
+            ui_lambda.check_password(given)
+        except ValueError as exc:
+            raise DeployError(str(exc)) from exc
+        return given, f"on, with the password in your {ui_lambda.PASSWORD_ENV}"
+    kept = ((existing or {}).get("Environment") or {}).get("Variables", {}).get(ui_lambda.PASSWORD_ENV, "")
+    if kept:
+        return kept, "on, keeping the password the function already has"
+    raise DeployError(
+        f"The function URL is public and no login password is set. Put one in {ui_lambda.PASSWORD_ENV} "
+        "in your shell (not on the command line), or pass --no-login to deploy without a login."
+    )
+
+
 # ---- Checks after a deploy -----------------------------------------------------------
 
 
@@ -306,6 +336,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Turn the Data Viewer's own gate on (only after the preview is approved)")
     parser.add_argument("--reserved-concurrency", type=int, default=0,
                         help="Reserve this many concurrent executions (0: no reservation)")
+    parser.add_argument("--no-login", action="store_true",
+                        help="Deploy without the shared-password login (anyone with the URL can open the app)")
     parser.add_argument("--no-check", action="store_true", help="Skip the checks after the deploy")
     parser.add_argument("--dry-run", action="store_true", help="Say what a deploy would do, and change nothing")
     actions = parser.add_mutually_exclusive_group()
@@ -335,8 +367,10 @@ def run(
     log: Callable[[str], None] = print,
     sleep: Callable[[float], None] = time.sleep,
     health: Callable[[str], Dict[str, Any]] = http_health,
+    environ: Optional[Mapping[str, str]] = None,
 ) -> int:
     """Does what the arguments ask with the boto3 clients `client(service)` gives. Returns the exit code."""
+    environ = os.environ if environ is None else environ
     name = args.function_name
     if args.print_role_policy:
         _need(args, "backtest_lambda", "bucket")
@@ -358,14 +392,16 @@ def run(
     _need(args, "role_arn", "backtest_lambda", "bucket")
     if name == args.backtest_lambda:
         raise DeployError("--function-name is the backtest Lambda's name; the UI needs a function of its own.")
+    existing = get_function(lam, name)
+    if existing is not None:
+        _refuse_foreign(existing, name, "updated")
+    password, login_note = choose_password(environ, existing, args.no_login)
     environment = ui_lambda.environment(args.backtest_lambda, args.bucket, args.prefix,
-                                        preview_approved=args.preview_approved)
+                                        preview_approved=args.preview_approved, app_password=password)
     package = build_package(Path(args.build_dir))
+    log(f"Login: {login_note}")
 
     if args.dry_run:
-        existing = get_function(lam, name)
-        if existing is not None:
-            _refuse_foreign(existing, name, "updated")
         log(f"Dry run: would {'create' if existing is None else 'update'} the function {name} in {args.region}")
         log(f"  package: {len(package) / 1e6:.1f} MB; role: the one given with --role-arn")
         log(f"  settings: {', '.join(sorted(environment))}")
@@ -384,7 +420,11 @@ def run(
         ok = selfcheck(lam, name, log)
         try:
             answer = health(result["url"])
-            log(f"The URL answers: {answer.get('app')} (run store: {answer.get('run_store')})")
+            log(f"The URL answers: {answer.get('app')} (run store: {answer.get('run_store')}, "
+                f"login: {'on' if answer.get('login') else 'off'})")
+            if bool(answer.get("login")) != bool(password):
+                ok = False
+                log("The app's login is not in the state this deploy asked for.")
         except Exception as exc:
             ok = False
             log(f"The URL did not answer /health: {type(exc).__name__}: {exc}")
