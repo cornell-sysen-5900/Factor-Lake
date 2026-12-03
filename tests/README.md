@@ -25,10 +25,10 @@ tests/
 ├── pipeline/                  # WRDS data pipeline (pipeline/), synthetic data only
 │   ├── test_run.py            # CLI stage selection, stage folders, Parquet/summary helpers, checks
 │   └── test_s00_inventory.py  # Raw file inventory: counts, dates, checks, reruns
-└── integration/               # Require Supabase or AWS credentials
-    ├── test_backtest_regression.py  # Regression: known-good portfolio values
+└── integration/               # Live data: skipped without credentials
+    ├── test_backtest_regression.py  # Legacy regression: known-good portfolio values (Supabase)
     ├── test_s3_data.py              # Loads the real S3 data (needs AWS creds)
-    └── test_supabase.py             # Connection, pagination, data quality
+    └── test_supabase.py             # Legacy fallback: connection, pagination, data quality
 ```
 
 ## WRDS-only app and retained Legacy coverage
@@ -61,28 +61,25 @@ uv run pytest
 uv run pytest tests/integration -v
 ```
 
-Integration tests hit live Supabase and require credentials.
+Integration tests read live data and are skipped without credentials. `test_s3_data.py` reads the S3 data and needs the AWS keys:
 
 **Linux / macOS (bash/zsh):**
 ```bash
-export SUPABASE_URL="https://your-project.supabase.co"
-export SUPABASE_KEY="your-anon-key"
+export AWS_ACCESS_KEY_ID="your-access-key-id"
+export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
 uv run pytest tests/integration -v
 ```
 
 **Windows PowerShell:**
 ```powershell
-$env:SUPABASE_URL = "https://your-project.supabase.co"
-$env:SUPABASE_KEY = "your-anon-key"
+$env:AWS_ACCESS_KEY_ID = "your-access-key-id"
+$env:AWS_SECRET_ACCESS_KEY = "your-secret-access-key"
 uv run pytest tests/integration -v
 ```
 
-**Windows CMD:**
-```cmd
-set SUPABASE_URL=https://your-project.supabase.co
-set SUPABASE_KEY=your-anon-key
-uv run pytest tests/integration -v
-```
+The live backtest Lambda is checked by a script, not by pytest: `uv run python scripts/check_backtest_lambda.py` (needs the AWS keys and `FACTOR_LAKE_BACKTEST_LAMBDA`; see `DOCS/AWS_LAMBDA_BACKTESTS.md`).
+
+Legacy: `test_supabase.py` and `test_backtest_regression.py` cover the Supabase fallback and run only when `SUPABASE_URL` and `SUPABASE_KEY` are set (see `DOCS/SUPABASE_SETUP.md`).
 
 ### All tests (unit + integration)
 
@@ -128,7 +125,7 @@ Defined in `pyproject.toml` under `[tool.pytest.ini_options]`:
 | Marker        | Purpose                             |
 |---------------|-------------------------------------|
 | `unit`        | No external services needed         |
-| `integration` | Requires Supabase credentials       |
+| `integration` | Reads live data; needs credentials  |
 | `slow`        | Long-running tests                  |
 | `fast`        | Quick-running tests                 |
 
@@ -136,6 +133,6 @@ Defined in `pyproject.toml` under `[tool.pytest.ini_options]`:
 
 **Import errors** -- run from project root, not from inside `tests/`.
 
-**Integration tests skipped** -- `SUPABASE_URL` and `SUPABASE_KEY` are not set. See the env var commands above.
+**Integration tests skipped** -- the credentials they need are not set. See the env var commands above.
 
-**Regression value mismatch** -- expected values in `test_backtest_regression.py` were calibrated against live Supabase data. If upstream data changes, recalibrate the expected constants.
+**Regression value mismatch** -- expected values in `test_backtest_regression.py` were calibrated against the live Legacy Supabase data. If upstream data changes, recalibrate the expected constants.

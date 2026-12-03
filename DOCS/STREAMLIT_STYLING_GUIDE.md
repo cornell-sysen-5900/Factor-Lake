@@ -344,7 +344,7 @@ h1, h2, h3 { }
 
 ## 🔗 Resources
 
-- [Streamlit Theme Editor](https://streamlit.io/generative_ai)
+- [Streamlit theming docs](https://docs.streamlit.io/develop/concepts/configuration/theming)
 - [CSS Reference](https://www.w3schools.com/css/)
 - [Color Palette Generator](https://coolors.co/)
 - [Gradient Generator](https://cssgradient.io/)

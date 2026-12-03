@@ -5,10 +5,10 @@ Use this guide when you need to configure, update, or troubleshoot where the Fac
 ## Latest WRDS data
 
 The newest data version is **`s3://sysen-5900-factor-lake/factor-lake-data/wrds_2026_11/`** (data version
-2026-11-07), built by the WRDS pipeline in [`pipeline/`](../pipeline/README.md) from the November 2026 WRDS,
+2026-11-07), built by the WRDS pipeline in [`pipeline/`](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/README.md) from the November 2026 WRDS,
 Fama-French and FRED pulls ([`pipeline/PULLS_V2.md`](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/PULLS_V2.md) lists every query). The point-in-time
 panel runs from **2002-07 to 2026-09**. Every column is described in
-[`pipeline/DATA_DICTIONARY.md`](../pipeline/DATA_DICTIONARY.md) (schema only; its "Data version 2" note at the top
+[`pipeline/DATA_DICTIONARY.md`](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/DATA_DICTIONARY.md) (schema only; its "Data version 2" note at the top
 sums up coverage, membership eras, index weights, GICS and thin early analyst data). To build the next version,
 follow [`pipeline/DATA_UPDATE_GUIDE.md`](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/DATA_UPDATE_GUIDE.md). **The app's WRDS mode and the backtest Lambda read
 this folder** (`DEFAULT_WRDS_DIR` in `src/wrds_data.py`); Legacy reads its own files and is unchanged.
@@ -46,8 +46,8 @@ Where each source ends: CRSP prices 2026-09-30, IWM holdings 2026-06-30, Compust
 To roll back, set `DEFAULT_WRDS_DIR = 'wrds_2026_10'` and `FIRST_MONTH = '2008-04'` (`src/wrds_calendar.py`) and
 merge: CI redeploys the Lambda with that folder. Analyses saved on either version keep opening by their ID. Each new
 data pull gets its own `wrds_YYYY_MM/` folder, and this section is updated to point at it. How the folder is built,
-uploaded and inspected: [`pipeline/README.md`](../pipeline/README.md); the S3 setup:
-[`DOCS/AWS_S3_DATA.md`](../DOCS/AWS_S3_DATA.md).
+uploaded and inspected: [`pipeline/README.md`](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/README.md); the S3 setup:
+[Configure the app](#2-configure-the-app) below.
 
 ## 1. Know the setup
 
@@ -98,7 +98,7 @@ uv run python scripts/publish_data_to_s3.py --universe new_data.xlsx --delisting
 4. Files can be `.csv`, `.xlsx`, `.xls` or `.parquet`, with the same columns as the former Supabase tables.
 5. The script refuses files the app could not use (for example, no `Date` column), uploads, and reads the file back to confirm the row count.
 6. The app picks up the new data within 6 hours. To see it immediately, reboot the app from Streamlit Cloud (Manage app → Reboot app).
-7. To copy the current Supabase tables instead, use `--from-supabase` (needs `SUPABASE_URL` and `SUPABASE_KEY`).
+7. Legacy: `--from-supabase` copies the old Supabase tables instead; it applies only to the Legacy fallback (see [Supabase Setup](SUPABASE_SETUP.md)).
 
 ## 4. Publish the daily stock data
 
