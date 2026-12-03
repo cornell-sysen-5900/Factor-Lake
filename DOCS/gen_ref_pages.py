@@ -32,14 +32,20 @@ SOURCE_PACKAGES = ["src", "app", "Visualizations", "aws_lambda", "pipeline"]
 
 nav = mkdocs_gen_files.Nav()
 
-# Pages kept next to the code they describe (pipeline/), copied into the site at build time. Their links to other
-# repo files are rewritten to GitHub, because those files are outside the docs folder.
+# Pages kept next to the code they describe (pipeline/), copied into the site at build time: {repo file: site page}.
+# Their links to each other and to DOCS/ pages become links between site pages. Other repo files are linked on
+# GitHub, because they are outside the docs folder. For a new pull list (PULLS_V3.md), change its entry here.
 REPO_BLOB = "https://github.com/cornell-sysen-5900/Factor-Lake/blob/main"
-COPIED_PAGES = {"pipeline/DATA_UPDATE_GUIDE.md": "DATA_UPDATE_GUIDE.md"}
+COPIED_PAGES = {
+    "pipeline/DATA_UPDATE_GUIDE.md": "DATA_UPDATE_GUIDE.md",
+    "pipeline/DATA_DICTIONARY.md": "DATA_DICTIONARY.md",
+    "pipeline/PULLS_V2.md": "WRDS_PULLS.md",
+}
 
 
-def _github_links(text: str, source: Path) -> str:
-    """Relative Markdown links ([x](PLAN.md), [x](../README.md)) -> GitHub blob URLs, from the source's folder."""
+def _site_links(text: str, source: Path) -> str:
+    """Relative Markdown links ([x](PLAN.md), [x](../README.md)), read from the source's folder -> the site page
+    for a copied page or a DOCS/ page, a GitHub blob URL for any other repo file."""
 
     def fix(m):
         target = m.group(2)
@@ -47,7 +53,11 @@ def _github_links(text: str, source: Path) -> str:
             return m.group(0)
         path, _, anchor = target.partition("#")
         full = posixpath.normpath(posixpath.join(source.parent.as_posix(), path))
-        return f"{m.group(1)}({REPO_BLOB}/{full}{'#' + anchor if anchor else ''})"
+        if full.startswith("DOCS/"):          # a page of this site
+            url = full[len("DOCS/"):]
+        else:
+            url = COPIED_PAGES.get(full) or f"{REPO_BLOB}/{full}"
+        return f"{m.group(1)}({url}{'#' + anchor if anchor else ''})"
     return re.sub(r"(\[[^\]]*\])\(([^)\s]+)\)", fix, text)
 
 
@@ -77,7 +87,7 @@ for old, new in REDIRECTS.items():
 
 for source, page in COPIED_PAGES.items():
     with mkdocs_gen_files.open(page, "w") as fh:
-        fh.write(_github_links((ROOT / source).read_text(encoding="utf-8"), Path(source)))
+        fh.write(_site_links((ROOT / source).read_text(encoding="utf-8"), Path(source)))
 
 for package in SOURCE_PACKAGES:
     package_dir = ROOT / package

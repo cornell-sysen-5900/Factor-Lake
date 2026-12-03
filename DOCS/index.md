@@ -44,6 +44,8 @@ The menu has six sections, one for each kind of reader.
 | Page | What it covers |
 |---|---|
 | [WRDS Data Update Guide](DATA_UPDATE_GUIDE.md) | How to pull a new WRDS data version, run the pipeline and publish it |
+| [Data Dictionary](DATA_DICTIONARY.md) | Every file the pipeline exports and every column in it: meaning, unit and source (schema only) |
+| [WRDS Pulls](WRDS_PULLS.md) | Every WRDS query behind the current data version, so a pull can be rerun or extended |
 | [GICS Mapping](GICS_MAPPING.md) | How the GICS codes and names are built, and how the app's GICS filter uses them |
 
 ### Design
