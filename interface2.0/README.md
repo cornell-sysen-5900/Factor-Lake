@@ -116,6 +116,7 @@ interface2.0/
 ├── README.md                  # This guide
 ├── docs/
 │   ├── ARCHITECTURE.md        # End-to-end flow, request/response shapes, IAM
+│   ├── AWS_ACCESS_REQUEST.md  # What an admin must add in the class account, as policy JSON
 │   └── stress-test-report.md  # Mocked stress-test results across all 40 factors
 ├── fl_web/                    # Python package (renamed from app/ to avoid clash)
 │   ├── catalog.py             # 40 WRDS factors, presets, GICS, allowlists
