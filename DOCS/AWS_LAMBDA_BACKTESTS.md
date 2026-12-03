@@ -39,7 +39,7 @@ It is safe to run again: it creates what is missing and updates the rest. It set
 **Keys without IAM access** (such as the class `Sysen5900Student` user, which is denied all IAM actions) cannot create the role. Deploy with an existing role instead: `--role-arn <the role's ARN>` (the script then makes no IAM calls). In the class account that is the course's Lambda role:
 
 ```bash
-uv run python scripts/deploy_backtest_lambda.py --role-arn arn:aws:iam::<account-id>:role/Sysen5900LambdaExecRole --function-name sysen5900-factor-lake-backtest
+uv run python scripts/deploy_backtest_lambda.py --role-arn arn:aws:iam::620832638024:role/Sysen5900LambdaExecRole --function-name sysen5900-factor-lake-backtest
 ```
 
 Without a usable role, run `uv run python scripts/deploy_backtest_lambda.py --print-role-policy` and send the output to an AWS admin. If the keys may not change the bucket's lifecycle rules, the deploy still finishes: the weekly cleanup deletes old results, so no admin is needed for that.
@@ -61,7 +61,7 @@ A repository admin has to add these under Settings → Secrets and variables →
 | Kind | Name | Value |
 |---|---|---|
 | Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Keys that may update the function, pass its role, upload to `factor-lake-data/_deploy/` and read the market data (the class `Sysen5900Student` keys can) |
-| Variable | `LAMBDA_ROLE_ARN` | `arn:aws:iam::<account-id>:role/Sysen5900LambdaExecRole` |
+| Variable | `LAMBDA_ROLE_ARN` | `arn:aws:iam::620832638024:role/Sysen5900LambdaExecRole` |
 | Variable | `LAMBDA_FUNCTION_NAME` | `sysen5900-factor-lake-backtest` |
 
 Until all four are set, the workflow stops at its first step and names what is missing. It never falls back to the script's default function name.
