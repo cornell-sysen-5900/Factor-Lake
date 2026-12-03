@@ -121,7 +121,7 @@ interface2.0/
 │   ├── catalog.py             # 40 WRDS factors, presets, GICS, allowlists
 │   ├── gics_data.json         # Exported 4-level GICS hierarchy
 │   ├── validation.py          # Strict allowlist validator & WRDS job builder
-│   ├── run_store.py           # RunStore ABC + InMemoryRunStore + DynamoDBRunStore
+│   ├── run_store.py           # RunStore ABC + InMemoryRunStore + S3RunStore + DynamoDBRunStore
 │   ├── runner.py              # BacktestLambdaInvoker + RunCoordinator
 │   ├── storage.py             # ReadOnlyS3Store (WRDS & Legacy saved analyses)
 │   ├── strategy_io.py         # Strategy JSON v1 export/import
@@ -288,7 +288,8 @@ No AWS keys, tokens, or secrets are stored in code, tests, logs, or this README.
 | `FACTOR_LAKE_BACKTEST_LAMBDA` | `""` | Name of the existing backtest Lambda to invoke |
 | `FACTOR_LAKE_S3_BUCKET` | `""` | Name of the existing read-only S3 data bucket |
 | `FACTOR_LAKE_S3_PREFIX` | `factor-lake-data` | S3 key prefix for saved analyses & scoreboard |
-| `RUNS_TABLE_NAME` | `""` (in-memory) | DynamoDB table name for async run state (set by CDK) |
+| `FACTOR_LAKE_RUN_STORE` | `memory` | Where run records are kept: `memory` (one process), `s3` (objects under `<prefix>/interface2-runs/`, deleted after 24 hours) or `dynamodb` |
+| `RUNS_TABLE_NAME` | `""` | DynamoDB table name, for `FACTOR_LAKE_RUN_STORE=dynamodb` only |
 | `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` | `""` (off) | `true` lets the Data Viewer ask the Lambda for sample rows |
 | `RUN_MODE` | `worker` | `worker` (self-invoking Lambda / local thread) or `event_s3_poll` |
 | `AWS_DEFAULT_REGION` | `us-east-1` | AWS region for boto3 clients |

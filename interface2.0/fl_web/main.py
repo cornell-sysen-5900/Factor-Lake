@@ -22,9 +22,8 @@ from fl_web import catalog, compare, labels, scoreboard, svg_charts
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
-    DynamoDBRunStore,
-    InMemoryRunStore,
     RunStore,
+    build_run_store,
 )
 from fl_web.runner import BacktestLambdaInvoker, RunCoordinator
 from fl_web.storage import ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
@@ -101,13 +100,6 @@ class StagePathMiddleware:
         await self.app(scope, receive, send)
 
 
-def _build_run_store() -> RunStore:
-    table = os.environ.get("RUNS_TABLE_NAME", "").strip()
-    if table:
-        return DynamoDBRunStore(table_name=table, region=os.environ.get("AWS_DEFAULT_REGION", "us-east-1"))
-    return InMemoryRunStore()
-
-
 def create_app(
     *,
     root_path: Optional[str] = None,
@@ -132,7 +124,7 @@ def create_app(
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-    run_store = store or _build_run_store()
+    run_store = store or build_run_store()
     lambda_invoker = invoker or BacktestLambdaInvoker()
     readonly_s3 = s3_store or ReadOnlyS3Store()
     coordinator = RunCoordinator(
@@ -408,6 +400,7 @@ def create_app(
             "version": "2.0.0",
             "root_path": effective_root,
             "backtest_lambda_configured": bool(lambda_invoker.function_name),
+            "run_store": run_store.name,
         }
 
     # ---- Page Routes (6 Tabs) ----------------------------------------------

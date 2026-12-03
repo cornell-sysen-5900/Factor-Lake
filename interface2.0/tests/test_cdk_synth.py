@@ -55,6 +55,7 @@ def test_cdk_synth_stack_resources_and_least_privilege():
                 "Variables": assertions.Match.object_like(
                     {
                         "ROOT_PATH": "/prod",
+                        "FACTOR_LAKE_RUN_STORE": "dynamodb",
                         "FACTOR_LAKE_BACKTEST_LAMBDA": "existing-factor-lake-backtest",
                         "FACTOR_LAKE_S3_BUCKET": "existing-factor-lake-bucket",
                         "RUN_MODE": "worker",

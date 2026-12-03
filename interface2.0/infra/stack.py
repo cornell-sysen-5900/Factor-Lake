@@ -74,6 +74,7 @@ class FactorLakeInterface2Stack(Stack):
             reserved_concurrent_executions=reserved_concurrency,
             environment={
                 "ROOT_PATH": f"/{stage_name}",
+                "FACTOR_LAKE_RUN_STORE": "dynamodb",
                 "RUNS_TABLE_NAME": runs_table.table_name,
                 "FACTOR_LAKE_BACKTEST_LAMBDA": backtest_lambda_name,
                 "FACTOR_LAKE_S3_BUCKET": data_bucket_name,
