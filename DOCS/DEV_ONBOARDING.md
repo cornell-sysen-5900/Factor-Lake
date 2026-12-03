@@ -1,114 +1,69 @@
 # Factor Lake New Member Onboarding Guide
 
-This guide walks a new contributor through access, setup, and day-to-day workflow in the order they should do it.
+For a new contributor: get access, set up your computer, then learn how the team works, in that order.
 
-## 1. Confirm access to required tools
+## 1. Get access
 
-Before you start, the professor must add you to the required workspaces:
+Ask the professor to add you to these, and confirm you can open each one before you start work:
 
 1. [Factor-Lake GitHub Repo](https://github.com/cornell-sysen-5900/Factor-Lake)
 2. [Quant Finance Project Trello](https://trello.com/b/fFJ81SzB/quantfinanceproj)
 3. [Slack Workspace](https://join.slack.com/t/sysen5900/shared_invite/zt-3wraoys1t-yQUj9Hwn7pLrFMISAqG1KQ)
-4. AWS keys for the class account. Ask the professor or a team admin; they are shared privately, never in a channel or in git.
+4. AWS keys for the class account, from the professor or a team admin. They are shared privately, never in a
+   channel or in git.
 
-Do not start work until all four are available.
+## 2. Set up your computer
 
-After access is granted, confirm you can open each tool and read team channels/boards.
+1. Follow the README's [Quick Start](https://github.com/cornell-sysen-5900/Factor-Lake#quick-start-local):
+   install uv, clone the repo, install the dependencies and run the unit tests (they need no keys).
+2. Copy `.env.example` to `.env` and fill in the AWS keys and the backtest Lambda's name. `.env` is in
+   `.gitignore`; never commit it.
+3. Run the app (`uv run streamlit run app/streamlit_app.py`). Confirm the sidebar names the backtest Lambda,
+   then run one analysis. Without `FACTOR_LAKE_BACKTEST_LAMBDA`, Run Portfolio Analysis is disabled.
 
-## 2. Read the setup docs in order
+The app holds no market data: it sends the inputs to the Lambda, which reads the WRDS data in S3. To try
+engine changes without touching the live function,
+[deploy a dev function](AWS_LAMBDA_BACKTESTS.md#deploy-a-dev-function).
 
-Use these docs as your first local setup path:
+## 3. Read these first
 
-1. Read [Architecture](ARCHITECTURE.md) to see how the app, the backtest Lambda and S3 connect.
-2. Read [Documentation Contributor Guide](DOCS_CONTRIBUTOR_GUIDE.md).
-3. Read [Contributing](CONTRIBUTING.md).
-4. Read [Deployment](DEPLOYMENT.md) if you need to publish or verify the app.
-5. Read [Factor Lake User Guide](FACTOR_LAKE_USER_GUIDE.md) to understand the app workflow.
+1. [Architecture](ARCHITECTURE.md): how the app, the backtest Lambda and S3 connect.
+2. [Contributing](CONTRIBUTING.md): the branch-and-commit workflow.
+3. [Factor Lake User Guide](FACTOR_LAKE_USER_GUIDE.md): what the app does.
+4. [Documentation Contributor Guide](DOCS_CONTRIBUTOR_GUIDE.md): how to add or edit docs.
 
-## 3. Set up your local repository
+Read these when you need them:
 
-1. Clone the [Factor-Lake GitHub Repo](https://github.com/cornell-sysen-5900/Factor-Lake).
-2. Create a branch before making changes.
-3. Install the project dependencies: `uv sync --group dev`.
-4. Create a file named `.env` in the repo root with the AWS keys and the backtest Lambda's name. It is in `.gitignore`; never commit it.
+- [Deployment](DEPLOYMENT.md) and the [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md): publishing and running
+  the production app.
+- [AWS S3 Data Source](AWS_S3_DATA.md) and [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md): the data, the
+  keys and the Lambda.
+- [WRDS Data Update Guide](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/DATA_UPDATE_GUIDE.md):
+  the only way to change the data.
+- [Supabase (Legacy)](SUPABASE_LEGACY.md): the old data source, kept only as a fallback in the code.
 
-    ```env
-    AWS_ACCESS_KEY_ID="your-access-key-id"
-    AWS_SECRET_ACCESS_KEY="your-secret-access-key"
-    AWS_DEFAULT_REGION="us-east-1"
-    FACTOR_LAKE_BACKTEST_LAMBDA="the-backtest-function-name"
-    ```
+## 4. Know the tools
 
-5. Run the tests (`uv run pytest`; the unit tests need no keys) and the app (`uv run streamlit run app/streamlit_app.py`).
-6. Confirm the sidebar names the backtest Lambda, then run one analysis. Without `FACTOR_LAKE_BACKTEST_LAMBDA`, Run Portfolio Analysis is disabled.
-
-The app holds no market data: it sends the inputs to the Lambda, which reads the WRDS data in S3. To try engine changes without touching the live function, [deploy a dev function](AWS_LAMBDA_BACKTESTS.md#deploy-a-dev-function).
-
-If you need the exact branch-and-commit workflow, follow [Contributing](CONTRIBUTING.md).
-
-## 4. Understand the main tools
-
-| Tool | What it is for | What to do first |
-|---|---|---|
-| [GitHub Repo](https://github.com/cornell-sysen-5900/Factor-Lake) | Source code and docs | Clone it, create a branch, and read the docs before editing code |
-| [Factor Lake Streamlit App](https://cornellfactorlake.streamlit.app/) | Live portfolio analysis app | Open it, run an analysis, and verify the results |
-| AWS S3 | The WRDS data and the saved results | Read [AWS S3 Data Source](AWS_S3_DATA.md); change data only through the [WRDS Data Update Guide](https://github.com/cornell-sysen-5900/Factor-Lake/blob/main/pipeline/DATA_UPDATE_GUIDE.md) |
-| AWS Lambda | Runs every backtest | Read [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) |
-| GitHub Actions | Tests, the Lambda deploy, the weekly results clean-up and the docs site | Watch the checks on your pull request |
-| [Trello board](https://trello.com/b/fFJ81SzB/quantfinanceproj) | Planning and task tracking | Check the Reference list and move cards as work changes |
-| [Slack Workspace](https://join.slack.com/t/sysen5900/shared_invite/zt-3wraoys1t-yQUj9Hwn7pLrFMISAqG1KQ) | Team communication | Ask questions there instead of guessing |
-| [ScrumPoker](https://www.scrumpoker-online.org/en/) | Estimation tool | Use it during sprint planning to estimate effort |
-| [Streamlit Cloud](https://share.streamlit.io/) | App hosting | Use it to deploy and verify the Streamlit app |
-
-## 5. Learn the project workflow
-
-1. Check the [Trello board](https://trello.com/b/fFJ81SzB/quantfinanceproj) for the story you will work on.
-2. Clarify the story before starting implementation.
-3. Estimate the story with [ScrumPoker](https://www.scrumpoker-online.org/en/) during the team meeting.
-4. Move the card to `Doing` when you start.
-5. Open a pull request when your branch is ready.
-6. Move the card to `Awaiting PR Approval` while it is under review.
-7. After merge, the card becomes ready for demo in the professor meeting.
-
-A merge to `main` deploys itself: Streamlit Cloud redeploys the app, and if the merge changed `src/`, `aws_lambda/`, the deploy script or `uv.lock`, the **Deploy Backtest Lambda** workflow runs the tests, redeploys the Lambda and checks it. Check that workflow is green after your merge; a red run means the Lambda may be behind `main`. See [Deployment](DEPLOYMENT.md).
-
-## 6. Use Slack correctly
-
-1. Use the semester [Slack Workspace](https://join.slack.com/t/sysen5900/shared_invite/zt-3wraoys1t-yQUj9Hwn7pLrFMISAqG1KQ) for questions and coordination.
-2. Post blockers early.
-3. Ask for clarification before editing code or data.
-4. Keep discussions in the semester channel so the whole team stays aligned.
-
-## 7. Know where each deeper guide lives
-
-1. [Documentation Contributor Guide](DOCS_CONTRIBUTOR_GUIDE.md) explains how to add or edit docs.
-2. [Contributing](CONTRIBUTING.md) explains the branch-and-commit workflow.
-3. [Deployment](DEPLOYMENT.md) explains how to publish the app.
-4. [AWS S3 Data Source](AWS_S3_DATA.md) and [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) explain the data, the keys and the Lambda.
-5. [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md) explains production app operations.
-
-Supabase is only a Legacy fallback in the code; see [Supabase (Legacy)](SUPABASE_LEGACY.md) if you need it.
-
-## 8. Your first-week checklist
-
-1. Confirm you can access all required tools.
-2. Read the setup docs.
-3. Clone the repo and open the app locally.
-4. Check the Trello Reference list for project links.
-5. Ask one question in Slack if anything is unclear.
-
-## 9. Quick reference
-
-| Need | Go here |
+| Tool | What it is for |
 |---|---|
-| Clone and branch correctly | [Contributing](CONTRIBUTING.md) |
-| Add or edit docs | [Documentation Contributor Guide](DOCS_CONTRIBUTOR_GUIDE.md) |
-| See how the parts connect | [Architecture](ARCHITECTURE.md) |
-| Set up AWS keys and the Lambda name | [AWS S3 Data Source](AWS_S3_DATA.md), [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) |
-| Deploy or verify the app | [Deployment](DEPLOYMENT.md) |
-| Understand the app workflow | [Factor Lake User Guide](FACTOR_LAKE_USER_GUIDE.md) |
-| Ask questions | [Slack Workspace](https://join.slack.com/t/sysen5900/shared_invite/zt-3wraoys1t-yQUj9Hwn7pLrFMISAqG1KQ) |
+| [Factor Lake Streamlit App](https://cornellfactorlake.streamlit.app/) | The live app; hosted on Streamlit Cloud |
+| AWS S3 and AWS Lambda | S3 holds the WRDS data and the saved results; Lambda runs every backtest |
+| GitHub Actions | Tests, the Lambda deploy, the weekly results clean-up and the docs site |
+| Trello | Planning and task tracking. Project links are in its Reference list |
+| Slack | Questions and coordination |
+| [ScrumPoker](https://www.scrumpoker-online.org/en/) | Estimating stories in sprint planning |
 
-## 10. Final rule
+## 5. Follow the team workflow
 
-If something is already documented, follow the doc instead of improvising. If something is not clear, ask in [Slack](https://join.slack.com/t/sysen5900/shared_invite/zt-3wraoys1t-yQUj9Hwn7pLrFMISAqG1KQ) and update the relevant guide later if the missing step should be documented.
+1. Find your story on the Trello board and clarify it before you start.
+2. Estimate it with ScrumPoker in the team meeting.
+3. Move the card to `Doing` when you start.
+4. Open a pull request when your branch is ready, watch its checks, and move the card to
+   `Awaiting PR Approval`.
+5. After the merge, the card is ready for demo in the professor meeting.
+
+A merge to `main` deploys itself. If yours changed code the Lambda runs, check that the **Deploy Backtest
+Lambda** workflow is green afterwards; see [Deployment](DEPLOYMENT.md#what-a-merge-to-main-does).
+
+In Slack, post blockers early, ask before you edit code or data you are unsure about, and keep discussions in
+the semester channel so the whole team sees them.

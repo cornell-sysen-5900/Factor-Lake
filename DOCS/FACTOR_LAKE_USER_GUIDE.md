@@ -1,211 +1,326 @@
 # Factor-Lake User Guide
 
-Factor-Lake builds factor-based stock portfolios and compares their historical performance. **WRDS is the only
-source for new analyses.** Older Legacy analyses remain available by ID or share link in Results and Compare.
+Factor-Lake builds factor-based portfolios of Russell 2000 stocks and shows how they would have performed.
+Every analysis runs on point-in-time WRDS data (CRSP, Compustat, IBES and IWM's Russell 2000 holdings). At each
+rebalance it uses the index members known on that date and only data public by then; returns start after it.
+
+The sections follow the app's tabs: **Analysis** (1 to 3), **Results** (4 and 7), **Compare** (5),
+**Scoreboard** (6) and **Data Viewer** (8). A collapsed **Details** block under a topic holds its exact rules.
+
+> **Legacy analyses.** Analyses saved by the earlier Legacy version of the app still open by ID or share link,
+> and can be compared and ranked. They keep their annual method and Russell 2000 index benchmark, so do not
+> compare their numbers directly with new ones. New Legacy runs are not available; the
+> [Legacy-to-WRDS table](WRDS_FACTOR_REVIEW.md#legacy-to-wrds) gives each Legacy factor's replacement.
 
 ## 1. Configure an analysis
 
-Choose the period, initial AUM, weighting and factor-combination method in the sidebar. Set the rebalancing
-frequency, holdings percentage or count, GICS filters, fossil-fuel restriction, trading costs and optional
-liquidity limit. Add factors and review their Higher/Lower directions and tooltip explanations.
-Holding 100% of the filtered universe needs no factor. Other holdings rules require a factor.
+Set the sidebar, then add factors on the **Analysis** tab.
 
-## 2. Check the calculation preview
+- **Restrict Fossil Fuel Companies** leaves out coal, oil, gas and petroleum companies.
+- **Portfolio Weighting**: Equal Weight, Market Cap Weight or [Rank Weight](#weight-by-rank).
+- **Hold**: how many stocks to hold; see [Hold size](#hold-size).
+- **Factor Combination**: **Mixing** gives each factor an equal share of the money to buy its own top stocks
+  (its sleeve). **Integrating** ranks stocks once by their average score across all factors; stocks missing
+  any factor are left out.
+- **Rebalancing frequency**: Quarterly (the default: March, June, September, December), Semi-annual (June,
+  December) or Monthly, at month ends. Positions are bought and held until the next rebalance.
+- **Trading cost** and **Liquidity Limit**: see [Trading costs](#trading-costs) and
+  [Limit positions by daily volume](#limit-positions-by-daily-volume).
+- **Enable Sector Filter**: see [Filter by GICS industry](#filter-by-gics-industry).
+- **Analysis Period**: start and end years, 2002 to 2026. The caption under the years lists the rebalances.
+- **Initial AUM**: the starting portfolio value, $1,000 by default.
 
-Expand **Calculation preview** below the factor controls. It reflects the current WRDS settings and requires no
-market-data download. **Step-by-step calculation** explains selection, weighting and returns.
+**Factors.** Add factors from eight groups: Momentum, Value, Profitability, Quality, Growth, Risk, Analyst and
+Size. Each has a Higher or Lower direction, and its tooltip gives the default and why. The
+[factor review](WRDS_FACTOR_REVIEW.md) defines every factor.
 
-## 3. Run the analysis
+### Hold size
 
-Click **Run Portfolio Analysis**. The configured AWS Lambda reads the WRDS data, runs or retrieves the backtest,
-and returns the result. There is no Load Market Data step. Without a configured Lambda, the Run button is disabled.
-A completed run opens Results. The calculation used by each saved run remains attached to its original settings.
+**Hold** sets how many of the filtered stocks are held at each rebalance, best scores first.
 
-## 4. Review and share saved results
+- **Top X%** (1 to 100, default 10). **100%** holds every stock in the filter, with or without a score.
+- **Top N stocks** (from 1, default 50) holds N different stocks in total.
 
-Results shows each run's settings, holdings, charts and performance measures. Use the Analysis ID or **Copy share
-link** to open the stored result in another session. This works for both WRDS and saved Legacy results and does
-not start a backtest or load the full market dataset. Invalid, missing or expired IDs show a message.
-Saved analyses last **1 year**: a weekly cleanup deletes results saved more than a year ago, so an older ID
-shows the expired message. Run the analysis again to get a new ID.
-Localhost links work on the computer running the app; deployed links use the deployed app's address.
+Top 100% with Equal or Market Cap Weight needs no factor, for example to hold a whole sector. Every other
+choice needs at least one, and Run is disabled until you add it.
 
-Use **Add to comparison** or enter IDs in Compare to compare two to four saved analyses. Legacy results retain
-their original source labels and methodology; they are not converted to WRDS.
+??? note "Details"
 
-## 5. Save settings and reset inputs
+    - **Top X% in Mixing.** Each factor's sleeve buys its own top X%. At least one stock is always held.
+    - **Top N in Integrating** takes the top N by the combined score.
+    - **Top N in Mixing.** The factors take turns in the order they were added. Each adds its next-best stock
+      that is not picked yet (ties go to the lower PERMNO), and the holdings' **Picked By** names the factor.
+    - **Fewer than N.** Only stocks with a score are held, so a date with fewer than N scored stocks holds all
+      of those.
+    - **Older saves.** Analyses and settings files saved before this setting existed hold the top 10%.
 
-**Export settings (JSON)** saves a run's inputs. Import a WRDS file or use a WRDS run's **Use these settings** to
-prepare another analysis. Names and notes are included in settings files; renaming does not change calculations.
-Legacy files can be retained/exported for reference, but cannot prepare a new run. Their saved analyses still open.
-See [Strategy settings](STRATEGY_SETTINGS.md).
+### Weight by rank
 
-**Clear Parameters** resets factors and sidebar inputs to WRDS defaults and clears any preview table. Saved runs,
-IDs, results and names remain available. Choose new inputs and run again.
+**Rank Weight** gives more money to the stocks your factors rank higher, to test against Equal or Market Cap
+Weight on the same stocks. Of the n stocks held, the best-ranked gets n points, the next
+n − 1, down to 1 point for the last, and a stock's weight is its points divided by the total. With 5 stocks
+the weights are 33%, 27%, 20%, 13% and 7%. It always needs at least one factor.
 
-## 6. Preview WRDS fields
+In the results, the holdings show **Weight Rank**, the rank each weight came from, next to **Weight %**.
 
-When the team enables sample display, open **Data Viewer** and filter by Sector, Industry group, Industry or
-Sub-industry. Click **Load preview** for up to 10 matching rows, each a different company (its most recent row).
-Filters apply before sampling. Empty filters are explained. The preview uses native field units, is not
-representative of a portfolio, and has no download control.
+??? note "Details"
 
-Preview filters are independent of the Analysis sidebar. Changing filters, pressing **Clear preview**, or leaving
-the viewer releases its rows. The full WRDS dataset stays outside the app. Until the preview is enabled, the
-viewer shows "WRDS sample rows aren't available yet." See [preview behavior and release process](WRDS_DATA_PREVIEW.md).
-
-## 7. Moving from Legacy
-
-Use the [Legacy-to-WRDS table](WRDS_FACTOR_REVIEW.md#legacy-to-wrds) to find each Legacy factor's WRDS
-replacement. **Same** means the same definition; **Similar** rows list how the definitions differ, so values are
-not guaranteed to match. Saved Legacy analyses remain accessible; new Legacy runs are unavailable.
-
-## 15. Use WRDS mode
-
-WRDS is the only data source for new analyses. It backtests on point-in-time data built from WRDS (CRSP, Compustat, IBES and the Russell 2000 holdings of the IWM fund), and rebalances **semi-annually** (June, December), **quarterly** (March, June, September, December) or **monthly**, at month ends. Saved Legacy results retain their original annual 9/30 methodology.
-
-**Point in time.** At each rebalance date the universe is the Russell 2000 members known on that date, the factors use only data public by then, and returns start after the date. Each holding period is buy and hold until the next rebalance.
-
-### Run a WRDS backtest
-
-1. Open Analysis. WRDS is already selected; there is no data-source switch. A configured AWS Lambda is required to run.
-2. Review the selected factors, or use Clear Parameters to restore WRDS defaults.
-3. Pick the **rebalancing frequency** (Quarterly by default) and the start and end years (2002 to 2026). The backtest covers those calendar years, and the caption under the years shows the rebalances, for example "12 quarterly rebalances, 2009-12 to 2012-09; holds to 2012-12".
-4. Weighting, factor combination, sector filter, fossil fuel filter and initial AUM work as in Legacy, and the sector filter can go finer (see **Filter by GICS industry** below). There is no delisting option (see below).
-5. **Hold**, under the weighting, sets how many of the filtered stocks the portfolio holds at each rebalance, best scores first:
-   - **Top X%**: 1 to 100, default 10 (as in Legacy). In Mixing, each factor's sleeve buys its own top X% with an equal share of the money. At least one stock is always held. **100%** holds every stock in the filter, with or without a score, so the factors do not matter: you can run with no factor, for example to hold a whole sector or sub-industry.
-   - **Top N stocks**: N from 1, default 50. The portfolio holds **N different stocks in total**, weighted across all of them (equal or by market cap). In Mixing the factors take turns in the order they were added: each adds its next-best stock by its own score (ties go to the lower PERMNO), skipping stocks another factor already picked, until N are picked. If the factors run out first, every stock with a score is held. The holdings' **Picked By** names the factor whose turn picked each stock. Integrating holds the top N by the combined score. Top N only ever holds stocks with a score: on a date where fewer than N stocks have one, it holds all of those, even when N is at least the size of the filter (only **Top 100%** holds every stock in the filter). The filter's size changes by date, so a Top N run still needs a factor.
-   The choice is shown in the run's **Universe** line ("Holds: Top 20 stocks"), in Compare's **Hold** row, in the calculation preview, and saved in exported settings files. Files and analyses saved before it hold the top 10%.
-6. Add factors on the Analysis tab, grouped as **Momentum, Value, Profitability, Quality, Growth, Risk, Analyst and Size**; tinted cards with a link icon replace a Legacy factor, and each tooltip gives the default direction and why. The [factor review](WRDS_FACTOR_REVIEW.md) maps every Legacy factor to its WRDS replacement and explains the defaults.
-7. Click **Run Portfolio Analysis**. There is no Load Market Data step: the backtest reads the WRDS data in AWS.
-
-### Check the calculation preview
-
-In WRDS mode, **Calculation preview** on the Analysis tab (collapsed, below Factor Selection) shows the WRDS engine's calculation for the backtest the Run button would send: the rebalance dates of your frequency and years, the month-end Russell 2000 universe after the GICS and fossil fuel filters, the z-scores (winsorized at 1% and 99% per date), the top X% or top N stocks with ties broken by PERMNO (or, at 100%, every stock in the filter), the weights, buy-and-hold periods on CRSP total returns with delisting returns included, the trading cost when set, and the IWM benchmark (IWO and IWN shown too). Each WRDS run's tab in Results keeps **Calculation used in this run** below Performance Summary, and a saved WRDS analysis you open shows the one from its stored settings. It never shows Legacy's formula.
+    - **Integrating** ranks by the combined score.
+    - **Mixing with Top X%** ranks each factor's sleeve by its own score, and each sleeve keeps its equal
+      share of the money.
+    - **Mixing with Top N** weights by turn: stocks picked in the same turn get the same weight. With 2
+      factors holding 4 stocks the weights are 33.3%, 33.3%, 16.7% and 16.7%. With 3 stocks the first factor
+      gets two turns, so the factors' shares of the money are 60% and 40%.
+    - **Top 100%.** A stock held without a score gets 1 point, like the last scored stock.
+    - **Weight Rank and Rank.** Rank is the stock's rank by score. Weight Rank differs from it in Mixing with
+      Top N, where it is the turn, and for a stock without a score.
+    - **Each factor's part.** In Mixing, the holdings show each factor's part of every weight
+      (**From ROE %**, …), and **Each factor's weight contribution** totals them by factor. A stock two
+      factors picked gets both parts, so its weight can be larger than a better-ranked stock's.
 
 ### Filter by GICS industry
 
-1. Tick **Enable Sector Filter**, then pick a **Filter level**: Sector, Industry group, Industry or Sub-industry.
-2. One list appears per level down to the one you picked. Each list only offers what is inside your choices above it, so pick the sectors first (or leave all of them), then the industry groups, and so on. An empty list in the middle means all of it.
-3. The portfolio can only hold stocks in your choices at the picked level. If that list is empty, the filter is off.
-4. At the Sector level, a stock without GICS is placed by its SIC code, as before. At the finer levels, stocks without GICS are left out.
+1. Tick **Enable Sector Filter** and pick a **Filter level**: Sector, Industry group, Industry or Sub-industry.
+2. One list appears per level down to the one you picked. Each list offers only what is inside your choices
+   above it. An empty list in the middle means all of it.
+3. The portfolio can hold only stocks in your choices at the picked level. If that list is empty, the filter
+   is off.
 
-Where the codes and names come from, and how many stocks have no GICS: [GICS mapping](GICS_MAPPING.md).
+Where the codes and names come from: [GICS mapping](GICS_MAPPING.md).
 
-The run's **Universe** caption and the **Sectors** row in Compare show the filter, e.g. "Industry: Banks, Insurance". The holdings table lists each stock's GICS sector, industry group, industry and sub-industry, and exported settings files keep the level and the choices.
+??? note "Details"
+
+    - **No GICS code.** At the Sector level a stock without a GICS code is placed by its SIC code; at the
+      finer levels it is left out.
+    - **Current classification.** GICS is each company's classification today, applied to all of its history
+      (section 9).
 
 ### Limit positions by daily volume
 
-Under **Liquidity Limit** in the sidebar (WRDS only), choose the most a position may be, as a share of its stock's daily volume, so the backtest only buys stocks your portfolio could realistically trade:
+**Liquidity Limit** caps each position at a share of its stock's daily volume, so the backtest buys only what
+your portfolio could realistically trade: **No limit** (the default), **20%**, **10%** or **5%**. Money that
+cannot be placed is held in cash until the next rebalance.
 
-- **No limit** (the default): positions of any size, as before.
-- **20%**, **10%** or **5%**: no position above that share of the stock's average daily dollar volume.
+The limit depends on the money invested. At the default $1,000 nothing is capped; at $100 million many small
+stocks are capped and much of the portfolio can sit in cash. Try a small and a large **Initial AUM**.
 
-Liquidity is the stock's average daily dollar volume (price x shares traded) over its last 63 trading days, computed from the WRDS daily prices. Early Nasdaq volume is not adjusted for double counting, so before about 2004 a Nasdaq stock's volume can be overstated and the limit is looser for it.
+??? note "Details"
 
-At each rebalance, every position is sized at the portfolio's value on that date with the chosen weighting, and a position above the limit is cut to the limit: each stock holds the smaller of its target and the limit times its daily dollar volume. A stock with no volume data gets no position. The money that cannot be placed is held in cash until the next rebalance and earns the risk-free rate. Nothing is redistributed: every other position keeps the weight the strategy gave it, and no stock is left out for being too big.
+    - **Liquidity** is a stock's average daily dollar volume (price × shares traded) over its last 63 trading
+      days.
+    - **Sizing.** At each rebalance every position is sized at the portfolio's value on that date. A position
+      above the limit is cut to the limit, and a stock with no volume data gets no position.
+    - **Cash** earns the risk-free rate. Nothing is redistributed: every other position keeps the weight the
+      strategy gave it.
 
-The limit depends on the money invested: at the default $1,000 nothing is capped and the run is the same as with No limit, while at $100 million many small stocks are capped and much of the portfolio can sit in cash. Try the same strategy at a small and a large **Initial AUM**.
+### Trading costs
 
-The run's **Liquidity Limit** caption, the **Liquidity Limit** row in Compare and the calculation preview show the limit, and exported settings files keep it. A run with a limit also shows, under Performance Summary, the average cash share, the most cash at one rebalance (with its date) and the average number of positions capped, and **Positions capped at each rebalance** lists every date with its capped positions, stocks without volume data and cash share. Its holdings table adds **Avg Daily $ Volume** and **% of Daily Volume**.
+**Trading cost (bps per trade)** (0 to 500, default 0) charges every buy and every sell at each rebalance on
+its dollar value, so the results are after costs and show what a strategy's turnover costs it. At 25 bps, a
+rebalance that turns over 100% of a $10,000 portfolio costs $25.
 
-The dollar volume is computed from the daily prices already in the WRDS folder and saved next to them as one small file, so no new data pull is needed. It is loaded the first time a run with a limit needs it, and runs with No limit never load it.
+Russell 2000 stocks often cost roughly 20 to 60 bps per side, and more for the smallest and least liquid
+names.
 
-### Read WRDS results
+??? note "Details"
 
-The results have Legacy's sections, tiles, tables and charts, on dates instead of years:
+    - **Charged**: the first purchase (the backtest starts in cash) and putting a delisted stock's cash back
+      into stocks. **Not charged**: a delisting itself, holding cash, and selling at the end.
+    - **Turnover** is the sum over all stocks of |target weight − weight after drift|. Buys and sells both
+      count, so selling one stock to buy another is 2 × its weight.
+    - **Cost** = bps / 10,000 × turnover × portfolio value. It comes out of the portfolio at the rebalance,
+      before the next period's return.
 
-- The run's tab reads e.g. "Run 2: WRDS, Quarterly".
-- **Holdings and Ranks**: pick a rebalance date to see what was held from that date, with weights, returns and factor values in percent as in Legacy, and a CSV download. **All ranked stocks on this date** ranks every stock the strategy could buy on that date.
-- Legacy's growth chart against **IWM** (Russell 2000), **IWN** (Value) and **IWO** (Growth), and below it each period's return.
-- **Period-by-Period Performance**: Legacy's Year-by-Year table with one row per period (switch to **By calendar year** for yearly returns). Then the cohort comparison, the statistics annualized by the frequency (the caption says how), **Factor Risk** (below), and a win/loss table per period, e.g. **Quarterly Win/Loss Summary**.
-- **Factor Risk** shows how much of the return is exposure to common factors rather than alpha. The run's monthly returns after trading costs, minus the risk-free rate, are regressed on the Fama-French five factors (market, size, value, profitability, investment) and momentum, from the same WRDS data. It shows the annualized alpha (the intercept x 12) with its t-stat, R², each factor's exposure and t-stat (Newey-West standard errors), and one line such as "Mostly a value and momentum tilt; alpha not significant." (the two strongest significant tilts; the table has them all). Size is left out of that line: the factors are measured against the whole US market, so every Russell 2000 strategy shows a small-cap (positive Size) exposure, as the note under the table says. A |t| of 2 or more counts as significant. The section needs at least 36 months, so shorter runs do not show it, and neither do WRDS analyses saved before it existed.
-- The Analysis ID shares a WRDS run exactly like a Legacy one.
+## 2. Check the calculation preview
 
-### How WRDS mode treats delistings and gaps
+Expand **Calculation preview** on the Analysis tab, below Factor Selection. Without running or downloading
+anything, it shows what Run would calculate for the current settings: the rebalance dates, the universe after
+your filters, the factor scoring, the holdings and weights, how returns are measured, the trading cost and
+liquidity limit when set, and the benchmarks. **Step-by-step calculation** walks through it.
 
-- **Delistings**: CRSP delisting returns are included. After a stock delists, its money earns the risk-free rate until the next rebalance.
-- **Missing returns**: a month without a return (not a delisting) counts as 0%. The results say how many stock-months that was.
-- **Risk-free rate**: Fama-French one-month T-bill. A month it is not published yet is filled from the 3-month T-bill / 12, and the results list those months.
+In Results, each run keeps its own **Calculation used in this run** below Performance Summary.
 
-### Limitations
+## 3. Run the analysis
 
-- **Sectors and industries use today's GICS codes**, not the codes a company had at the time, so the GICS filter is the one input that is not strictly point in time.
-- **The benchmarks are ETF total returns** (IWM, IWN, IWO): they include dividends and are net of the funds' fees. They differ slightly from the index returns Legacy uses, so do not compare Legacy and WRDS numbers directly.
-- **The data runs from July 2002 to September 2026.** A backtest ending in 2026 holds until September 2026 (semi-annual: June 2026), and one starting in 2002 starts with the first rebalance month in the data (July 2002 monthly, September 2002 quarterly, December 2002 semi-annual).
-- **Before 2008 the index members come from annual Russell 2000 lists.** Each list is used from the June reconstitution until the next one; there are no mid-year additions (IPOs join at the next list), and a stock leaves when it stops trading. From 2008 the members are IWM's monthly holdings.
-- **Sectors are each company's current GICS classification**, applied to all of its history: there is no historical GICS, so a company that changed sector shows its latest one throughout.
-- **Analyst data is thin in the early years.** IBES capital expenditure estimates start in 2006, and EBIT, dividend and cash flow estimates are sparse in 2001-2004, so analyst factors cover fewer stocks then.
-- Data Viewer offers a bounded WRDS preview only after sample-display approval. It has no data download control; see section 6.
+Click **Run Portfolio Analysis**. The backtest runs in AWS, so there is no data to load first. When it
+finishes, Results opens on a new tab for the run, for example "Run 2: WRDS, Quarterly". Results keeps the last
+5 runs as tabs, newest first, and each can be removed. Refreshing the page clears the tabs; the analyses stay
+saved (section 7).
 
-## 16. Trading costs
+Run is disabled until the settings have the factor they need (section 1), or when the sidebar says the Lambda
+is not configured: tell the app's admin.
 
-Set **Trading cost (bps per trade)** in the sidebar (0 to 500, default 0) to see returns after trading costs and how much each strategy's turnover costs it. It applies to new WRDS analyses, including the cohort comparison. Saved Legacy results retain their original cost settings.
+## 4. Read the results
 
-**What is charged.** Every buy and every sell at each rebalance pays the cost on its dollar value. That includes the first purchase (the backtest starts in cash, so it buys 100% of the portfolio) and putting a delisted stock's cash back into stocks at the next rebalance. Nothing is charged for the delisting itself, for holding cash, or for selling at the end of the backtest.
+Each run's tab starts with the settings that produced it and its Analysis ID, then:
 
-**The formula.** At each rebalance:
+- **Performance Summary**: final value, total return, CAGR and the comparison with the benchmark.
+- **Growth chart** against **IWM** (Russell 2000), **IWN** (Value) and **IWO** (Growth), with each period's
+  return below it.
+- **Holdings and Ranks**: pick a rebalance date to see what was held from that date, with weights, returns,
+  factor values and the four GICS levels, and a CSV download. **All ranked stocks on this date** ranks every
+  stock the strategy could buy.
+- **Period-by-Period Performance**: one row per period, or **By calendar year**.
+- The top-vs-bottom cohort comparison, **Advanced Backtest Statistics** (annualized by the frequency; the
+  caption says how), [Factor Risk](#factor-risk) and a win/loss table per period.
 
-- The weights after drift are last period's weights grown by each stock's return, as shares of the portfolio's value now. A delisted stock's money counts as cash, not as a stock.
-- Turnover = the sum over all stocks of |target weight − weight after drift|. Buys and sells both count, so selling one stock to buy another is 2 × its weight. A stock held by two Mixing sleeves is one position.
-- Cost = bps / 10,000 × turnover × portfolio value. It comes out of the portfolio at the rebalance, before the next period's return: return after costs = (1 − cost / value) × (1 + return before costs) − 1.
+### Factor Risk
 
-For example, at 25 bps a rebalance that turns over 100% of a $10,000 portfolio costs $25 (0.25%).
+Factor Risk shows how much of the return is exposure to common factors rather than alpha. It needs at least
+36 months, so shorter runs do not show it.
 
-**Typical range.** Russell 2000 stocks often cost roughly **20 to 60 bps per side**, and more for the smallest and least liquid names. 0 bps gives exactly the results the app gave before trading costs existed.
+- **Alpha**: the yearly return the factors do not explain.
+- **t-stat**: how sure each number is. A |t| of 2 or more counts as significant.
+- **R²**: the share of the return's ups and downs the factors explain.
+- **Exposures**: how strongly the portfolio moves with each factor, each with its t-stat. One line names the
+  two strongest significant tilts, for example "Mostly a value and momentum tilt; alpha not significant."
+- **Size is always positive.** The factors are measured against the whole US market, so every Russell 2000
+  strategy shows a small-cap exposure. The summary line leaves Size out.
 
-**What the results show** (only when the cost is above 0):
+??? note "Details"
 
-- The Performance Summary is after costs, with a caption giving the cost and the final value, total return and CAGR before costs. CAGR, Sharpe, drawdown and every other statistic use the returns after costs.
-- The growth chart adds a dashed **Before costs** line.
-- **Advanced Backtest Statistics** adds a Trading Costs row: average turnover per rebalance, total cost paid ($), annualized cost drag (CAGR before costs minus CAGR after) and CAGR before costs.
-- The Year-by-Year (WRDS: Period-by-Period) table adds **Turnover %** and **Cost %** (percent of the portfolio's value at that rebalance). By calendar year, turnover is summed and cost compounded over the year's rebalances.
-- **Holdings and Ranks** adds **Traded %** (the stock's |target − weight after drift|) to the table and its CSV, and the caption gives that rebalance's turnover and cost.
-- The run tab, its header captions and the saved-analysis summaries show the cost, e.g. "Run 3: ROA % +1 | 25 bps".
+    - **The regression.** The run's monthly returns after trading costs, minus the risk-free rate, are
+      regressed on the Fama-French five factors (market, size, value, profitability, investment) and
+      momentum.
+    - **Alpha** is the intercept × 12. The t-stats use Newey-West standard errors.
 
-Analyses saved before trading costs existed open at 0 bps.
+### Costs and liquidity in the results
 
-**Limitation.** The cost is the same for every stock. Real costs are higher for small, illiquid stocks and for large trades; costs by stock size or liquidity are not modelled yet.
+- **With a trading cost**, the Performance Summary and every statistic are after costs. A caption gives the
+  final value, total return and CAGR before costs, and the growth chart adds a dashed **Before costs** line.
+- **With a liquidity limit**, a line under Performance Summary gives the average cash share, the most cash at
+  one rebalance (with its date) and the average number of positions capped.
 
-## 17. Compare analyses
+??? note "Details"
 
-The **Compare** tab, after Results, shows 2 to 4 saved analyses side by side, like comparing phones before buying one. Legacy and WRDS analyses can be compared together.
+    - **Advanced Backtest Statistics** adds a Trading Costs row: average turnover per rebalance, total cost
+      paid, annualized cost drag (CAGR before costs minus CAGR after) and CAGR before costs.
+    - **The period table** adds **Turnover %** and **Cost %**. By calendar year, turnover is summed and cost
+      compounded over the year's rebalances.
+    - **Holdings and Ranks** adds **Traded %**, and its caption gives that rebalance's turnover and cost. With
+      a liquidity limit it also adds **Avg Daily $ Volume** and **% of Daily Volume**.
+    - **Positions capped at each rebalance** lists every date with its capped positions, stocks without
+      volume data and cash share.
 
-1. Open **Compare**. It starts with 2 boxes; **+ Add analysis** adds one, up to 4, and boxes 3 and 4 have a remove button (✕).
-2. Paste an analysis ID in a box, or add one from the lists under the boxes: **This session's analyses**, **Earlier analyses on this browser** and **All saved analyses**, the same lists as in Results. Each entry's **Add to comparison** button puts its ID in the first empty box (adding a box if all are filled and there are fewer than 4); an entry already in the comparison shows **Added**. If all 4 boxes are full, a short message says so. As in Results, the lists hold analyses only, not cohort comparisons or ranked lists.
-   In Results, each run tab with an analysis ID has **Add to comparison** beside its ID: it adds the run and opens the Compare tab. It shows **In comparison** once the run is there, and a short message instead of switching when all 4 boxes are full. Runs computed in the app have no ID, so they have no button.
-3. The comparison appears as soon as 2 boxes hold valid IDs; there is nothing to click. The saved results are read from S3 once each and kept for the session, so adding, removing or sorting never reads one again. No backtest runs and no market data is loaded.
+## 5. Compare analyses
 
-Only saved analysis IDs work, so only runs done in AWS Lambda can be compared. A box with a mistyped or expired ID, the same ID as another box, or the ID of a cohort comparison or ranked list shows a short error, and the other analyses still compare as long as at least 2 are valid. Empty boxes are skipped.
+The **Compare** tab shows 2 to 4 saved analyses side by side. No backtest runs.
 
-**The table** has one column per analysis, headed by its label and short ID; above the table each analysis has its color, its data source and frequency, and its full ID with a copy button. The rows are grouped:
+1. Paste an analysis ID in a box; **+ Add analysis** adds a box, up to 4. Or click **Add to comparison** on an
+   entry in the lists under the boxes, or beside a run's ID in Results.
+2. The comparison appears as soon as 2 boxes hold valid IDs. A box whose ID cannot be used shows a short
+   error, and the other analyses still compare.
 
-- **Settings**: data source, frequency, period, initial AUM, factors with their directions, factor combination, weighting, sectors, fossil fuels, delisting strategy, benchmark and trading cost.
-- **Performance**: final portfolio value, total return, CAGR, cumulative outperformance against the analysis's own benchmark (Russell 2000 for Legacy, IWM for WRDS), and its best and worst period.
-- **Risk**: volatility (raw), Sharpe, max drawdown, beta and information ratio, with the same names and formats as Results, then a WRDS analysis's Factor Risk alpha, alpha t-stat and R² (n/a for Legacy and for WRDS analyses without the section). Sortino and tracking error are not in the backtest statistics, so they are not shown.
-- **Costs**: CAGR before costs, average turnover per rebalance, total trading cost paid and annualized cost drag. Analyses run without a trading cost, or saved before trading costs existed, show 0 bps, n/a turnover, $0 cost and 0% drag.
+**The table** has one column per analysis and four groups of rows: Settings, Performance, Risk and Costs.
+The best value in each row is green. A ≠ after a row's name means its values differ, and **Show only
+differences** hides the rows that are the same. **Sort by** reorders the columns best first by a metric;
+**Entered order** puts them back.
 
-**Reading it:**
+**The chart** overlays every analysis's portfolio after costs and draws each benchmark once, grey and dotted.
+When the initial AUMs differ, every line is scaled to start at $1,000 and the title says **Growth of $1,000**.
 
-- The best value of each row is green: higher CAGR, return, Sharpe, information ratio and factor alpha; the smallest drawdown; lower volatility, turnover, cost paid and cost drag. When analyses tie for the best value (they look the same), all of them are green; when every analysis ties, none is. Settings, beta, the alpha t-stat, R² and n/a are never highlighted.
-- Volatility, Sharpe and information ratio are annualized, so they compare across frequencies as they are. Best and worst period and turnover per rebalance are each analysis's own periods (a year, half-year, quarter or month), so they are highlighted only when the analyses have the same frequency. Likewise, final portfolio value and total trading cost paid are in dollars, so they are highlighted only when every analysis has the same initial AUM; returns, CAGR, ratios and cost drag are always compared.
-- A ≠ after a row's name means its values differ. **Show only differences** hides the rows that are the same.
-- **Sort by** reorders the columns best first by CAGR, total return, Sharpe, max drawdown, volatility, information ratio or cost drag (n/a last, ties in the order entered). **Entered order** puts them back. Sorting never reloads the results.
+??? note "Details"
 
-**The chart** overlays every analysis's portfolio after costs, each in its own color, on one date axis, and draws each benchmark once (one Russell 2000 line, one IWM line), grey and dotted. A benchmark's line comes from the first analysis in the current order that uses it, so sorting can change which period it covers. When the analyses have different initial AUMs, every line (each portfolio and each benchmark) is scaled to start at $1,000 and the title says **Growth of $1,000**; when they match, the lines show dollar values. Each analysis keeps its color when you sort; the legend follows the sort. Legacy's yearly values are placed on September 30, since Legacy rebalances on the 9/30 data.
+    - **IDs that cannot be used**: a mistyped, expired or repeated ID, or the ID of a cohort comparison or
+      ranked list.
+    - **Settings rows**: every input from section 1, and the benchmark.
+    - **Performance rows**: final value, total return, CAGR, cumulative outperformance against the benchmark,
+      and the best and worst period.
+    - **Risk rows**: volatility, Sharpe, max drawdown, beta and information ratio, then the Factor Risk
+      alpha, its t-stat and R².
+    - **Costs rows**: CAGR before costs, average turnover per rebalance, total cost paid and annualized cost
+      drag.
+    - **Sort by** offers CAGR, total return, Sharpe, max drawdown, volatility, information ratio and cost
+      drag.
+    - **Best** is the highest return or ratio, or the lowest drawdown, volatility, turnover or cost. Tied
+      analyses are all green; when every analysis ties, none is.
+    - **Never highlighted**: settings, beta, the alpha t-stat and R². The Factor Risk rows show n/a for an
+      analysis without that section.
+    - **Highlighted only when comparable**: best and worst period and turnover per rebalance need the same
+      frequency. Final value and total cost paid are in dollars, so they need the same initial AUM.
 
-## 18. Backtest scoreboard
+## 6. Scoreboard
 
-The **Scoreboard** tab, after Compare, ranks every saved analysis (everyone's, Legacy and WRDS) by the metric you choose, so you can see which factor combinations did best and open the winners.
+The **Scoreboard** tab ranks every saved analysis, everyone's, by the metric you choose.
 
-1. Open **Scoreboard**. The table lists the analyses ranked by **Sharpe**, best first, 20 at a time; **Show all** lists the rest.
-2. **Rank by** changes the metric: Sharpe, CAGR, cumulative outperformance, max drawdown, volatility, win rate, total return or final value. The ranked column's header has ▼ (highest first) or ▲ (lowest first, for volatility). Max drawdown is a loss, so the smallest loss ranks first. Analyses that tie (they look the same) share a rank and are listed newest first.
-3. Narrow it down with the filters: **Data source** (Legacy, or WRDS with its frequency), **Factor combination** (Mixing or Integrating), **Uses every factor** (only analyses with all the factors you pick) and **Period within** (only analyses whose whole period lies within those years).
-4. Pick an analysis under **Open an analysis** (listed by rank). Its full ID is shown with a copy button. **Open** opens it in Results as a new tab, as if you had pasted its ID; **Compare** adds it to the Compare tab and opens that.
+1. The table starts ranked by **Sharpe**, best first, 20 at a time. **Show all** lists the rest.
+2. **Rank by** changes the metric: Sharpe, CAGR, cumulative outperformance, max drawdown, volatility, win rate,
+   total return or final value.
+3. Filter by **Data source** (with its frequency), **Factor combination**, **Uses every factor** (only
+   analyses with all the factors you pick) and **Period within** (only analyses inside those years).
+4. Pick one under **Open an analysis**. **Open** shows it in Results as a new tab; **Compare** adds it to the
+   Compare tab.
 
-The metrics are the ones the analysis's Results show (and the Compare tab's): the backtest Lambda saves them with each analysis, so the scoreboard reads them without downloading any result or rerunning anything. It reads them again at most once a minute; **Refresh** reads them now. Outperformance and win rate are against each analysis's own benchmark (Russell 2000 for Legacy, IWM for WRDS).
+Analyses cover different periods and start with different amounts. To compare fairly, rank by Sharpe, CAGR or
+another rate rather than final value, and use **Period within**.
 
-**Comparing fairly.** Analyses cover different periods and start with different amounts. Rank by Sharpe, CAGR or another rate rather than final value, which only compares at the same initial amount, and use **Period within** for a like-for-like ranking. A WRDS analysis's frequency is in its Source column.
+??? note "Details"
 
-Only saved analyses are ranked, so only runs done in AWS Lambda appear. Cohort comparisons and ranked lists are not analyses and are left out. Analyses saved before sharing existed have no settings to score, so the scoreboard leaves them out and says how many; they are still listed under **All saved analyses** in Results. Saved analyses are deleted after 1 year, and they leave the scoreboard then.
+    - The smallest drawdown and the lowest volatility rank first. Ties share a rank.
+    - The scoreboard reads the saved metrics at most once a minute; **Refresh** reads them now.
+    - Cohort comparisons and ranked lists are not analyses, so they are not ranked.
+    - A few very old analyses have no saved settings to score; the scoreboard leaves them out and says how
+      many.
 
+## 7. Save and share
+
+- **Analysis ID and share link.** Every run is saved with an Analysis ID. Paste the ID in Results, or use
+  **Copy share link**, to open the saved result in another session without running it again. A link copied
+  from an app running on localhost works only on that computer.
+- **Lists in Results.** **This session's analyses**, **Earlier analyses on this browser** and **All saved
+  analyses** open any saved analysis without its ID.
+- **Kept for 1 year.** A weekly clean-up deletes older results. An expired, mistyped or missing ID shows a
+  message; run the analysis again to get a new ID.
+- **Settings files.** **Export settings (JSON)** saves a run's inputs. **Import settings from file** on the
+  Analysis tab, or a run's **Use these settings**, prepares another analysis without running it. **Rename**
+  gives a run a name and a note. See [Strategy settings](STRATEGY_SETTINGS.md).
+- **Clear Parameters** resets the factors and the sidebar to the defaults. Saved runs, IDs and names stay.
+
+## 8. Preview the data
+
+The **Data Viewer** tab shows a small sample of the WRDS data, so you can see the fields behind the factors.
+
+1. Filter by Sector, Industry group, Industry or Sub-industry. These filters are separate from the Analysis
+   sidebar.
+2. Click **Load preview**. The table shows up to 10 companies that match, each with its most recent row.
+3. **Clear preview**, a new filter or leaving the tab removes the rows.
+
+Values are in the data's own units (ROA is a ratio, for example). The rows are examples, not a portfolio, and
+there is no download. If the viewer says sample rows are not available, the preview is turned off: ask the
+app's admin.
+
+## 9. Data notes and limits
+
+**Returns.** CRSP delisting returns are included. The benchmarks IWM, IWN and IWO are ETF total returns: they
+include dividends and are net of the funds' fees, so they differ slightly from the index returns.
+
+??? note "Details"
+
+    - **Delistings.** After a stock delists, its money earns the risk-free rate until the next rebalance.
+    - **Missing returns.** A month without a return (not a delisting) counts as 0%. The results say how many
+      stock-months that was.
+    - **Risk-free rate.** The Fama-French one-month T-bill. A month not published yet is filled from the
+      3-month T-bill / 12, and the results list those months.
+
+**Limits.**
+
+- **Period.** The data runs from July 2002 to September 2026.
+- **Index members before 2008** come from annual Russell 2000 lists. From 2008 they are IWM's monthly
+  holdings.
+- **Sectors and industries are each company's current GICS classification**, applied to all of its history.
+  The GICS filter is the one input that is not strictly point in time.
+- **Analyst data is thin in the early years**, so analyst factors cover fewer stocks then.
+- **Early Nasdaq volume** can be overstated, so the liquidity limit is looser for those stocks.
+- **Trading costs are the same for every stock.** Real costs are higher for small, illiquid stocks and for
+  large trades.
+
+??? note "Details"
+
+    - **First and last periods.** A backtest ending in 2026 holds until September 2026 (semi-annual: June
+      2026). One starting in 2002 starts with the first rebalance month in the data: July 2002 monthly,
+      September 2002 quarterly, December 2002 semi-annual.
+    - **Annual lists.** Each list is used from the June reconstitution until the next one. There are no
+      mid-year additions, and a stock leaves when it stops trading.
+    - **Analyst estimates.** IBES capital expenditure estimates start in 2006, and EBIT, dividend and cash
+      flow estimates are sparse in 2001-2004.
+    - **Nasdaq volume** is not adjusted for double counting before about 2004.

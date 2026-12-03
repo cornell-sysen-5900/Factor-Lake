@@ -21,7 +21,7 @@ from app.saved_runs import trading_cost_suffix
 from app.wrds_tables import FREQUENCY_LABELS, period_label, short_benchmark
 from src.trading_costs import has_trading_costs, job_trading_cost
 from src.wrds_gics import describe_gics_filter
-from src.wrds_jobs import describe_hold
+from src.wrds_jobs import describe_hold, describe_weighting
 from src.wrds_liquidity import describe_liquidity_limit
 
 MIN_COMPARED, MAX_COMPARED = 2, 4
@@ -245,8 +245,7 @@ ROWS: Tuple[Row, ...] = (
     Row('Settings', 'Factors', _factors),
     Row('Settings', 'Factor Combination',
         lambda a: COMBINATION_LABELS.get(a['job'].get('factor_combination'), 'Mixing')),
-    Row('Settings', 'Weighting',
-        lambda a: 'Market Cap Weighted' if a['job'].get('use_market_cap_weight') else 'Equal Weighted'),
+    Row('Settings', 'Weighting', lambda a: describe_weighting(a['job'])),
     # How many stocks each selection holds (Legacy and older WRDS jobs: the top 10%)
     Row('Settings', 'Hold', lambda a: describe_hold(a['job'])),
     Row('Settings', 'Sectors', _sectors),

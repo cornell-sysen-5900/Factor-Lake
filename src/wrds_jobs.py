@@ -34,8 +34,11 @@ WRDS_JOB_FIELDS = ('kind', 'data_mode', 'wrds_job_version', 'factors', 'factor_d
 # a job has selected_sectors or gics_filter, not both. top_n, the number of stocks each
 # selection holds, is there only when it is chosen instead of top_pct; top_pct is then None.
 # liquidity_limit (src/wrds_liquidity.LIQUIDITY_LIMITS, percent of daily volume) is there only
-# for backtests with a limit: a job with no limit has no such key.
-WRDS_OPTIONAL_JOB_FIELDS = ('trading_cost_bps', 'gics_filter', 'top_n', 'liquidity_limit')
+# for backtests with a limit: a job with no limit has no such key. use_rank_weight (true) is
+# there only for rank weighted jobs, so equal and market cap weighted jobs keep their keys.
+WRDS_OPTIONAL_JOB_FIELDS = ('trading_cost_bps', 'gics_filter', 'top_n', 'liquidity_limit', 'use_rank_weight')
+# The weighting options, as the app and results name them
+EQUAL_WEIGHTED, MARKET_CAP_WEIGHTED, RANK_WEIGHTED = 'Equal Weighted', 'Market Cap Weighted', 'Rank Weighted'
 # Top % of a WRDS backtest unless another is chosen (settings' top_pct or top_n), and always of
 # a cohort comparison's job (it holds cohort_pct, so its key does not depend on the choice)
 WRDS_TOP_PCT = DEFAULT_TOP_PCT
@@ -77,6 +80,7 @@ def build_wrds_job(kind: str, factors: List[str], factor_directions: Dict[str, s
     A cohort job always has top_pct 10, since it holds cohort_pct instead.
     settings['liquidity_limit'] is added to backtests only, when it is set (cohorts and
     ranked lists do not size positions by the portfolio's value).
+    settings['use_rank_weight'] is added (as true) only when it is set.
     """
     labels = factor_labels or {}
     factors = list(factors)
@@ -110,6 +114,8 @@ def build_wrds_job(kind: str, factors: List[str], factor_directions: Dict[str, s
     if kind == 'backtest' and settings.get('liquidity_limit') is not None:
         limit = settings['liquidity_limit']
         job['liquidity_limit'] = float(limit) if _is_number(limit) else limit
+    if settings.get('use_rank_weight'):
+        job['use_rank_weight'] = True
     if kind != 'ranked':
         add_trading_cost(job, settings)
     validate_wrds_job(job)
@@ -141,6 +147,8 @@ def validate_wrds_job(job: Dict[str, Any]) -> None:
     factors = job['factors']
     if not isinstance(factors, list):
         raise ValueError("factors must be a list.")
+    if not factors and job.get('use_rank_weight'):
+        raise ValueError("Rank weighting needs at least one factor to rank the stocks by.")
     if not factors and (job['kind'] == 'cohort' or not holds_whole_filter(job['top_pct'], job.get('top_n'))):
         raise ValueError("A backtest needs at least one factor, unless it holds every stock in the filter "
                          "(top_pct 100).")
@@ -200,6 +208,13 @@ def validate_wrds_job(job: Dict[str, Any]) -> None:
             raise ValueError("A job without a liquidity limit has no liquidity_limit field.")
         if job['kind'] != 'backtest':
             raise ValueError("liquidity_limit is only for backtests.")
+    if 'use_rank_weight' in job:
+        if job['use_rank_weight'] is not True:
+            raise ValueError("use_rank_weight must be true, or left out for equal or market cap weight.")
+        if job['use_market_cap_weight']:
+            raise ValueError("Choose one weighting: market cap or rank, not both.")
+        if not factors:
+            raise ValueError("Rank weighting needs at least one factor to rank the stocks by.")
 
 
 def _is_number(value: Any) -> bool:
@@ -215,6 +230,7 @@ def engine_arguments(job: Dict[str, Any]) -> Tuple[List[str], Dict[str, str], Di
     options['gics_filter'] = job.get('gics_filter')
     options['top_n'] = job.get('top_n')
     options['liquidity_limit'] = job.get('liquidity_limit')
+    options['use_rank_weight'] = bool(job.get('use_rank_weight', False))
     return list(job['factors']), dict(job['factor_directions']), options
 
 
@@ -227,6 +243,13 @@ def describe_hold(settings: Dict[str, Any]) -> str:
     if top_n is not None:
         return f"Top {top_n} stock{'s' if top_n != 1 else ''}"
     return "Every stock in the filter (100%)" if top_pct >= 100 else f"Top {top_pct:g}%"
+
+
+def describe_weighting(settings: Dict[str, Any]) -> str:
+    """'Equal Weighted', 'Market Cap Weighted' or 'Rank Weighted', of a job or settings."""
+    if settings.get('use_rank_weight'):
+        return RANK_WEIGHTED
+    return MARKET_CAP_WEIGHTED if settings.get('use_market_cap_weight') else EQUAL_WEIGHTED
 
 
 def describe_wrds_job(job: Dict[str, Any]) -> str:
@@ -242,5 +265,7 @@ def describe_wrds_job(job: Dict[str, Any]) -> str:
         extra += f", {describe_hold(job).lower()}"
     if job.get('liquidity_limit') is not None:
         extra += f", liquidity: {describe_liquidity_limit(job['liquidity_limit']).lower()}"
+    if job.get('use_rank_weight'):
+        extra += ", rank weighted"
     return (f"wrds {job['kind']} {job['frequency']} {job['start_year']}-{job['end_year']} "
             f"{job['factor_combination']}: {factors}{extra}")

@@ -135,7 +135,9 @@ flowchart LR
     classDef actor stroke-width:3px,font-weight:bold
 ```
 
-<sub><i>This diagram shows who uses Factor-Lake and for what. A portfolio manager sets up, runs, reviews and compares analyses in the app; there is no data to load first. An admin keeps the data, the secrets and the WRDS preview in order. A developer changes the code and docs through pull requests. The dotted arrows show what each task relies on: AWS Lambda runs the backtests and serves the preview rows, AWS S3 holds the WRDS data and every saved analysis, and GitHub Actions runs the tests, the deploys and the weekly clean-up.</i></sub>
+<sub><i>Who uses Factor-Lake and for what: a portfolio manager runs and compares analyses, an admin keeps the
+data, the secrets and the WRDS preview in order, and a developer changes the code and docs through pull
+requests. The dotted arrows show what each task relies on: AWS Lambda, AWS S3 or GitHub Actions.</i></sub>
 
 </details>
 
@@ -256,7 +258,9 @@ classDiagram
     wrds_engine ..> WrdsData : reads
 ```
 
-<sub><i>This diagram shows the classes and modules on the path of a WRDS backtest, grouped by where they run. Boxes marked «module» are Python files of functions (`app/`, `src/` and `aws_lambda/`); the others are classes in `src/`. In the app, `streamlit_utils` builds a job and `BacktestLambdaClient` sends it to the Lambda. There, `BacktestService` passes WRDS jobs to `WrdsBacktestService`, which returns a saved result or has `WrdsBacktestRunner` load `WrdsData` from S3 and run `wrds_engine`. Saved analyses are read back from S3 through `saved_analyses`. Only the main members are listed; the [API Reference](reference/SUMMARY.md) has them all. The Legacy code (`SupabaseManager`, `Portfolio`, `backtest_engine`) is left out.</i></sub>
+<sub><i>The classes and modules on the path of a WRDS backtest, grouped by where they run. Boxes marked
+«module» are Python files of functions; only the main members are listed (the
+[API Reference](reference/SUMMARY.md) has them all), and the Legacy code is left out.</i></sub>
 
 </details>
 
@@ -276,7 +280,9 @@ flowchart TB
     gh -. "9. publishes" .-> docs["Docs site<br/>GitHub Pages"]
 ```
 
-<sub><i>This deployment diagram shows the present setup. The browser talks to the Streamlit app on Streamlit Community Cloud. The app holds no market data: it sends each backtest's inputs to AWS Lambda, which reads the WRDS data in AWS S3 and saves the result there, and it opens saved analyses straight from S3. A merge to main on GitHub redeploys the app, and GitHub Actions redeploys the Lambda and publishes the docs.</i></sub>
+<sub><i>The browser talks to the Streamlit app, which sends each backtest to AWS Lambda and opens saved
+analyses straight from AWS S3. A merge to `main` redeploys the app, and GitHub Actions redeploys the Lambda
+and publishes the docs.</i></sub>
 
 </details>
 
