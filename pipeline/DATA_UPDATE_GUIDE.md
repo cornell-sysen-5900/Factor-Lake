@@ -151,6 +151,8 @@ and saved analyses keep opening by their ID.
 ## Step 8. Record it
 
 1. `pipeline/PULLS_VN.md` (a copy of PULLS_V2.md) with the new query IDs, dates, row counts and superseded IDs.
+   Point its entry in `COPIED_PAGES` (`DOCS/gen_ref_pages.py`) at the new file, so the docs site's WRDS Pulls page
+   shows it.
 2. New decisions and the version's row in the "Data versions" table of [PLAN.md](PLAN.md); "Latest WRDS data" in the
    root `README.md` and `DOCS/AWS_S3_DATA.md`.
 3. Tag the commit that built the version (`pipeline_git_commit` in `processed_vN/final/manifest.json`) as

@@ -5,18 +5,19 @@ An interactive factor-investing toolkit with a clean Streamlit UI, market data s
 ## Use the App
 
 - Hosted: Share your Streamlit Community Cloud app URL. Users only need the link to use the app (open access, no password required).
-- Data: Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION` in Streamlit secrets for cloud deploys (or `.env` for local runs). The app then loads its data from S3; see `DOCS/AWS_S3_DATA.md`. Supabase (`SUPABASE_URL`, `SUPABASE_KEY`) still works as a fallback.
+- Data and backtests: the app runs on WRDS data in AWS S3, and every backtest runs in AWS Lambda. Set the AWS keys and the Lambda's name in Streamlit secrets for cloud deploys (or `.env` / `.streamlit/secrets.toml` for local runs). See [Architecture](DOCS/ARCHITECTURE.md) for how the parts connect.
 
 Example secrets (TOML):
-```
+```toml
 AWS_ACCESS_KEY_ID = "your-access-key-id"
 AWS_SECRET_ACCESS_KEY = "your-secret-access-key"
 AWS_DEFAULT_REGION = "us-east-1"
-
-# Optional fallback
-SUPABASE_URL = "https://your-project.supabase.co"
-SUPABASE_KEY = "your-anon-public-key"
+FACTOR_LAKE_BACKTEST_LAMBDA = "factor-lake-backtest"   # the backtest Lambda's name
 ```
+
+The key needs to read the S3 data and invoke the Lambda; see [AWS S3 Data Source](DOCS/AWS_S3_DATA.md) and [Backtests in AWS Lambda](DOCS/AWS_LAMBDA_BACKTESTS.md).
+
+Legacy fallback (optional): `SUPABASE_URL` and `SUPABASE_KEY` are read only by the retained Legacy code; see [Supabase (Legacy)](DOCS/SUPABASE_LEGACY.md).
 
 ## Quick Start (Local)
 
@@ -68,30 +69,32 @@ Then open http://localhost:8501
 Factor-Lake/
 ├── app/                    # Streamlit app and UI components
 │   ├── streamlit_app.py    # Main entrypoint
-│   ├── streamlit_utils.py  # Session state / orchestration helpers
+│   ├── streamlit_utils.py  # Session state, Lambda calls, saved analyses
 │   ├── streamlit_config.py # Factor and UI metadata
 │   ├── saved_runs.py       # Saved-run list helpers (Results tabs)
-│   ├── viewer_data.py      # Retained Legacy viewer helpers
-│   └── components/         # Sidebar, factor selection, results, data viewer, about
+│   └── components/         # Sidebar, factor selection, results, compare, scoreboard, data viewer, about
 ├── src/                    # Library & core logic
-│   ├── backtest_engine.py
-│   ├── benchmarks.py
-│   ├── performance_metrics.py
-│   ├── portfolio.py
-│   ├── portfolio_filters.py
-│   ├── factor_registry.py
-│   ├── factor_utils.py
-│   ├── factors_doc.py
-│   ├── s3_client.py        # S3 data source (default)
-│   ├── supabase_client.py  # Supabase data source (fallback)
-│   ├── data_standardization.py
+│   ├── wrds_engine.py      # WRDS backtest engine (runs in Lambda)
+│   ├── wrds_service.py     # Runs WRDS jobs in Lambda and caches results in S3
+│   ├── wrds_jobs.py        # The job the app sends: inputs, validation, code version
+│   ├── wrds_data.py        # Reads the WRDS data folder
+│   ├── lambda_client.py    # Sends jobs from the app to the Lambda
+│   ├── s3_client.py        # S3 access
+│   ├── saved_analyses.py   # Opens and lists saved analyses in S3
+│   ├── backtest_engine.py  # Legacy engine (keeps older saved runs reproducible)
+│   ├── supabase_client.py  # Legacy fallback data source
 │   └── ...
+├── aws_lambda/             # Backtest Lambda entry point
+├── pipeline/               # WRDS data pipeline: builds the Parquet files published to S3
+├── scripts/                # Deploy and check the Lambda, publish data, delete old results, CI helpers
 ├── Visualizations/         # Plot helpers
 ├── tests/
-│   ├── unit/               # Unit tests (default pytest target)
-│   └── integration/        # Integration tests (require Supabase creds)
-├── scripts/                # CI / helper scripts
-├── DOCS/                   # Supplementary documentation
+│   ├── unit/               # Unit tests (no credentials needed)
+│   ├── pipeline/           # Pipeline tests (synthetic data only)
+│   └── integration/        # Live-data tests (skipped without credentials)
+├── .github/workflows/      # Tests, Lambda deploy, results clean-up, docs site, security, load test
+├── DOCS/                   # Documentation site (MkDocs)
+├── mkdocs.yml              # Docs site navigation and settings
 ├── pyproject.toml          # Dependencies, project metadata, pytest config
 ├── uv.lock                 # Pinned dependency lockfile
 └── README.md
@@ -138,11 +141,13 @@ Changing a backtest engine file (`ENGINE_SOURCES` in `src/backtest_jobs.py`, `WR
 ## Documentation
 
 - `DOCS/index.md` - Documentation home
+- `DOCS/ARCHITECTURE.md` - How the app, the Lambda, S3, the pipeline and the GitHub Actions connect
+- `DOCS/AWS_S3_DATA.md` - The data in S3 and the keys the app needs
+- `DOCS/AWS_LAMBDA_BACKTESTS.md` - Backtests in Lambda: deploy, check, results clean-up
 - `DOCS/CONTRIBUTING.md` - Contribution guidelines
 - `DOCS/DEPLOYMENT.md` - Streamlit Community Cloud deployment
-- `DOCS/SUPABASE_SETUP.md` - Environment and credentials setup
 - `DOCS/STREAMLIT_STYLING_GUIDE.md` - Styling and UI customization
-- `DOCS/Bandit & Safety.md` - Security scanning notes
+- `DOCS/SECURITY_SCANNING.md` - Security scanning notes
 
 ## Deployment
 
@@ -159,10 +164,12 @@ uv run streamlit run app/streamlit_app.py
 1. Create a feature branch from `main`.
 2. Add/modify tests in `tests/unit/` and/or `tests/integration/`.
 3. Run unit tests: `uv run pytest`, and the PEP 8 check: `uv run ruff check .` (see [Code Style](#code-style))
-4. Run integration tests (requires Supabase and/or AWS creds):
+4. Run the integration tests against the live S3 data (needs the AWS keys), and check the live Lambda against a local run (also needs the Lambda's name):
    ```bash
-   SUPABASE_URL="..." SUPABASE_KEY="..." uv run pytest tests/integration -v
+   AWS_ACCESS_KEY_ID="..." AWS_SECRET_ACCESS_KEY="..." uv run pytest tests/integration -v
+   AWS_ACCESS_KEY_ID="..." AWS_SECRET_ACCESS_KEY="..." FACTOR_LAKE_BACKTEST_LAMBDA="..." uv run python scripts/check_backtest_lambda.py
    ```
+   The Legacy Supabase tests in `tests/integration` are skipped unless `SUPABASE_URL` and `SUPABASE_KEY` are set.
 5. Submit a PR describing UX/data impacts.
 
 ## Market Data in S3
@@ -177,16 +184,3 @@ in [`pipeline/`](pipeline/README.md). Files, new columns, source dates and rollb
 [`DOCS/AWS_S3_DATA.md`](DOCS/AWS_S3_DATA.md#latest-wrds-data). Columns:
 [`pipeline/DATA_DICTIONARY.md`](pipeline/DATA_DICTIONARY.md). Next refresh:
 [`pipeline/DATA_UPDATE_GUIDE.md`](pipeline/DATA_UPDATE_GUIDE.md).
-
-## Supabase Archiver
-
-The `scripts/archive_supabase_tables.py` script automatically discovers, downloads, and archives all of your Supabase tables to Parquet format. It creates a GitHub Release to store the large `.parquet` binary files efficiently without bloating your repository history.
-
-**Usage:**
-1. Copy `.env.example` to `.env` and fill in your `SUPABASE_URL` and `SUPABASE_KEY` (must be the `service_role` secret to bypass RLS and fetch the schema).
-2. Ensure you have the GitHub CLI (`gh`) installed and authenticated (`gh auth login`).
-3. Run the archiver:
-
-```pwsh
-python scripts/archive_supabase_tables.py
-```
