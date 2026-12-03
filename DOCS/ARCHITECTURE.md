@@ -53,7 +53,7 @@ Secrets and variables live under Settings → Secrets and variables → Actions.
 | **Deploy Backtest Lambda** | A push to `main` that changes `src/`, `aws_lambda/`, the deploy script or `uv.lock`; or by hand | Runs Tests, redeploys the Lambda, then checks it against a local run. See [Deploy from CI](AWS_LAMBDA_BACKTESTS.md#deploy-from-ci). | Secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`; variables `LAMBDA_ROLE_ARN`, `LAMBDA_FUNCTION_NAME` |
 | **Delete old results** | Mondays; or by hand (a dry run unless **Delete them** is ticked) | Deletes saved results older than 1 year. See [Deleting old results](AWS_LAMBDA_BACKTESTS.md#12-deleting-old-results). | Secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | **Deploy MkDocs to GitHub Pages** | Every push to `main` | Builds and publishes this site. See the [Documentation Contributor Guide](DOCS_CONTRIBUTOR_GUIDE.md). | None |
-| **Security Scanning** | Every push and pull request, and weekly | Bandit and Safety scans. See [Security Scanning](<Bandit & Safety.md>). | Secret `SAFETY_API_KEY` |
+| **Security Scanning** | Every push and pull request, and weekly | Bandit and Safety scans. See [Security Scanning](SECURITY_SCANNING.md). | Secret `SAFETY_API_KEY` |
 | **Load Test** | By hand | Runs 5 browser sessions at once through a backtest on the live app. | None |
 | **Keepalive** | Daily | Wakes the Streamlit app if it has gone to sleep. It also pings the Legacy Supabase project. | Secrets `SUPABASE_URL`, `SUPABASE_KEY` (Legacy only) |
 
@@ -65,4 +65,4 @@ Secrets and variables live under Settings → Secrets and variables → Actions.
 
 ## Legacy fallback
 
-Supabase is no longer part of the running system. The code keeps it only as a Legacy fallback (`app/streamlit_utils.py`, `src/supabase_client.py`), and analyses saved before the app became WRDS-only still open by ID. The [Supabase Setup](SUPABASE_SETUP.md) page covers it.
+Supabase is no longer part of the running system. The code keeps it only as a Legacy fallback (`app/streamlit_utils.py`, `src/supabase_client.py`), and analyses saved before the app became WRDS-only still open by ID. The [Supabase (Legacy)](SUPABASE_LEGACY.md) page covers it.

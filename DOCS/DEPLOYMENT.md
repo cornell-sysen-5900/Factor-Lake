@@ -36,7 +36,7 @@ FACTOR_LAKE_BACKTEST_LAMBDA = "the-backtest-function-name"
 
 To try them locally first, copy the template (`cp .streamlit/secrets.toml.example .streamlit/secrets.toml`) and fill it in. **Never commit `secrets.toml`**; it is in `.gitignore`.
 
-Legacy: Supabase is only a fallback in the code, and a new deployment does not need it; see [Supabase Setup](SUPABASE_SETUP.md).
+Legacy: Supabase is only a fallback in the code, and a new deployment does not need it; see [Supabase (Legacy)](SUPABASE_LEGACY.md).
 
 ## Step 2: Deploy to Streamlit Cloud
 

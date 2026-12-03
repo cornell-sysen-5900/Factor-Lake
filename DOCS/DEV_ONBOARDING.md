@@ -87,7 +87,7 @@ A merge to `main` deploys itself: Streamlit Cloud redeploys the app, and if the 
 4. [AWS S3 Data Source](AWS_S3_DATA.md) and [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) explain the data, the keys and the Lambda.
 5. [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md) explains production app operations.
 
-Supabase is only a Legacy fallback in the code; see [Supabase Setup](SUPABASE_SETUP.md) if you need it.
+Supabase is only a Legacy fallback in the code; see [Supabase (Legacy)](SUPABASE_LEGACY.md) if you need it.
 
 ## 8. Your first-week checklist
 

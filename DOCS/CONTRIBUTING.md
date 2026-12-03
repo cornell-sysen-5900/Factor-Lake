@@ -80,23 +80,183 @@ git push origin <new-branch>
 
 ### Diagram System Breakdown
 
-The deployment diagram shows today's setup: WRDS data in AWS S3 and backtests in AWS Lambda. The use case and class diagrams were drawn before that move; where they show Supabase, it is now only the Legacy fallback. [Architecture](ARCHITECTURE.md) has the full picture.
+The three diagrams show today's setup: new analyses use WRDS data only, the data is in AWS S3 and backtests run in AWS Lambda. [Architecture](ARCHITECTURE.md) has the full picture. Each diagram is a [Mermaid](https://mermaid.js.org/) block in this page (`DOCS/CONTRIBUTING.md`): to change a diagram, edit its text.
 
 <details markdown="1">
 <summary>Portfolio Use Case Diagram</summary>
 
-  ![Portfolio Use Case Diagram](./GoogleColabDiagrams/UseCaseDiagram.png)
-  <sub><i>This diagram explains how the portfolio manager and developer interact with the current Streamlit product. It focuses on the real UI flow in the repository today: configure inputs, load Supabase data, run the backtest, review results, and maintain the code, docs, and test workflow through GitHub.</i></sub>
-  
+```mermaid
+flowchart LR
+    pm["Portfolio<br/>manager"]:::actor
+    admin["Admin"]:::actor
+    dev["Developer"]:::actor
 
+    subgraph app["Factor-Lake app"]
+        direction TB
+        u1(["Set up an analysis: factors,<br/>filters, rebalancing"])
+        u2(["Check the calculation preview"])
+        u3(["Run a WRDS backtest"])
+        u4(["Review results, holdings<br/>and the cohort comparison"])
+        u8(["Preview WRDS sample rows"])
+        u5(["Open or share a saved analysis"])
+        u6(["Compare 2 to 4 analyses"])
+        u7(["Rank analyses on the Scoreboard"])
+    end
+
+    subgraph ops["Operations"]
+        direction TB
+        o2(["Turn the WRDS preview on or off"])
+        o1(["Refresh the WRDS data: run<br/>the pipeline, upload to S3"])
+        o3(["Manage secrets and access"])
+        o4(["Check the weekly clean-up<br/>of old saved analyses"])
+    end
+
+    subgraph repo["Repository"]
+        direction TB
+        g1(["Change code and docs<br/>in a pull request"])
+        g2(["Merge to main to redeploy<br/>the app, Lambda and docs"])
+    end
+
+    lambda["AWS Lambda<br/>runs backtests"]
+    s3[("AWS S3<br/>WRDS data,<br/>saved analyses")]
+    gha["GitHub Actions<br/>tests, deploys,<br/>clean-up"]
+
+    pm --- u1 & u2 & u3 & u4 & u8 & u5 & u6 & u7
+    admin --- o2 & o1 & o3 & o4
+    dev --- g1 & g2
+
+    u3 & u4 & u8 -.-> lambda
+    u5 & u6 & u7 -.-> s3
+    o2 -.-> lambda
+    o1 -.-> s3
+    o4 -.-> gha
+    g1 & g2 -.-> gha
+
+    classDef actor stroke-width:3px,font-weight:bold
+```
+
+<sub><i>This diagram shows who uses Factor-Lake and for what. A portfolio manager sets up, runs, reviews and compares analyses in the app; there is no data to load first. An admin keeps the data, the secrets and the WRDS preview in order. A developer changes the code and docs through pull requests. The dotted arrows show what each task relies on: AWS Lambda runs the backtests and serves the preview rows, AWS S3 holds the WRDS data and every saved analysis, and GitHub Actions runs the tests, the deploys and the weekly clean-up.</i></sub>
 
 </details>
 
 <details markdown="1">
 <summary>Class Diagram</summary>
 
-  ![Class Diagram](./GoogleColabDiagrams/ClassDiagram.png)
-  <sub><i>This diagram maps the active module and class relationships in the current codebase. It shows how the Streamlit UI, session-state helpers, Supabase ingestion, backtest engine, benchmark data, performance metrics, visualizations, and the remaining core classes work together during analysis.</i></sub>
+```mermaid
+%%{init: {"themeVariables": {"lineColor": "currentColor"}}}%%
+%% The line above draws the diamonds and arrowheads in the page's text color, so they show in dark mode too
+classDiagram
+    direction TB
+
+    namespace `Streamlit app` {
+        class streamlit_app {
+            <<module>>
+            +main()
+        }
+        class streamlit_utils {
+            <<module>>
+            +run_wrds_backtest_logic()
+            +run_cohort()
+            +run_wrds_ranked()
+            +load_wrds_holdings()
+            +open_saved_analysis()
+            +list_all_saved_analyses()
+            +list_scored_analyses()
+        }
+        class BacktestLambdaClient {
+            +function_name
+            +run(job)
+            +preview(request)
+        }
+        class saved_analyses {
+            <<module>>
+            +list_saved_analyses()
+            +list_scored_analyses()
+            +load_saved_analysis()
+        }
+    }
+
+    class wrds_jobs {
+        <<module>>
+        +build_wrds_job()
+        +validate_wrds_job()
+        +engine_arguments()
+        +wrds_code_version()
+    }
+    class S3DataManager {
+        +bucket
+        +prefix
+        +client
+        +object_key(filename)
+        +read_bytes(filename)
+        +read_parquet(filename)
+    }
+
+    namespace `AWS Lambda` {
+        class backtest_handler {
+            <<module>>
+            +handler(event, context)
+        }
+        class BacktestService {
+            +manager
+            +code_version
+            +handle_event(event)
+            +run(job)
+        }
+        class WrdsBacktestService {
+            +runner
+            +code_version
+            +run(job)
+        }
+        class WrdsPreviewService {
+            +preview(request)
+        }
+        class WrdsBacktestRunner {
+            +data_dir
+            +data_version()
+            +data()
+            +dollar_volume()
+            +run(job)
+        }
+        class WrdsData {
+            <<dataclass>>
+            +panel
+            +months
+            +permnos
+            +returns
+            +delisted
+            +market
+            +dollar_volume
+            +build()$
+            +month_date(month)
+        }
+        class wrds_engine {
+            <<module>>
+            +run_wrds_backtest()
+            +rank_stocks()
+            +select_positions()
+            +eligible_universe()
+        }
+    }
+
+    streamlit_app ..> streamlit_utils : calls
+    streamlit_utils ..> BacktestLambdaClient : sends jobs
+    streamlit_utils ..> saved_analyses : opens, lists
+    streamlit_utils ..> wrds_jobs : builds jobs
+    saved_analyses ..> S3DataManager : reads results
+    BacktestLambdaClient ..> backtest_handler : invokes
+    backtest_handler ..> BacktestService : one per container
+    BacktestService *-- WrdsBacktestService : WRDS jobs
+    BacktestService *-- WrdsPreviewService : previews
+    BacktestService o-- S3DataManager
+    WrdsBacktestService *-- WrdsBacktestRunner
+    WrdsBacktestService ..> wrds_jobs : validates
+    WrdsBacktestRunner o-- WrdsData : loads from S3
+    WrdsBacktestRunner ..> wrds_engine : runs
+    wrds_engine ..> WrdsData : reads
+```
+
+<sub><i>This diagram shows the classes and modules on the path of a WRDS backtest, grouped by where they run. Boxes marked «module» are Python files of functions (`app/`, `src/` and `aws_lambda/`); the others are classes in `src/`. In the app, `streamlit_utils` builds a job and `BacktestLambdaClient` sends it to the Lambda. There, `BacktestService` passes WRDS jobs to `WrdsBacktestService`, which returns a saved result or has `WrdsBacktestRunner` load `WrdsData` from S3 and run `wrds_engine`. Saved analyses are read back from S3 through `saved_analyses`. Only the main members are listed; the [API Reference](reference/SUMMARY.md) has them all. The Legacy code (`SupabaseManager`, `Portfolio`, `backtest_engine`) is left out.</i></sub>
 
 </details>
 

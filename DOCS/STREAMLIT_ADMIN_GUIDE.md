@@ -116,7 +116,7 @@ What each secret is for: [Deployment](DEPLOYMENT.md#step-1-prepare-the-secrets).
 4. [AWS S3 Data Source](AWS_S3_DATA.md)
 5. [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md)
 
-Supabase is only a Legacy fallback in the code; see [Supabase Setup](SUPABASE_SETUP.md).
+Supabase is only a Legacy fallback in the code; see [Supabase (Legacy)](SUPABASE_LEGACY.md).
 
 ## 13. Reference
 

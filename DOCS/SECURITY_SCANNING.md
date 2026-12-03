@@ -1,3 +1,7 @@
+# Security Scanning
+
+How to run Bandit and Safety, the two scanners of the **Security Scanning** workflow, on your own machine.
+
 #### Install Both
 ```
 uv pip install bandit safety

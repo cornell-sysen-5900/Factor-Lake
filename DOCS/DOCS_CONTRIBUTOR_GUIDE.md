@@ -55,7 +55,7 @@ The `mkdocs.yml` file at the repo root controls site navigation.
 
 1. Open `mkdocs.yml`.
 2. Find the `nav:` section.
-3. Add your guide under `Guides` in the same style as the existing entries.
+3. Add your guide under the section it belongs to (see [Navigation ordering](#navigation-ordering)), in the same style as the existing entries. Every page sits in one of the six sections.
 4. Make sure the display name and filename are correct and case-sensitive.
 
 Example:
@@ -63,10 +63,11 @@ Example:
 ```yaml
 nav:
   - Home: index.md
-  - Guides:
+  - Using the app:
     - Factor Lake User Guide: FACTOR_LAKE_USER_GUIDE.md
-    - Developer Onboarding: DEV_ONBOARDING.md
     - New Guide Name: NEW_GUIDE.md
+  - Developers:
+    - Developer Onboarding: DEV_ONBOARDING.md
 ```
 
 ## Step 3: Update `DOCS/index.md`
@@ -74,7 +75,7 @@ nav:
 The home page of the docs site has a quick-links table.
 
 1. Open `DOCS/index.md`.
-2. Find the quick-links table.
+2. Find the quick-links table of the guide's section.
 3. Add a row for the new guide.
 4. Keep the link text and file name consistent with `mkdocs.yml`.
 
@@ -98,7 +99,7 @@ uv sync --group docs
 uv run mkdocs serve
 ```
 
-3. Open the local site at `http://127.0.0.1:8000/`.
+3. Open the local site at `http://127.0.0.1:8000/Factor-Lake/`.
 4. Verify the new page appears in the navigation and renders correctly.
 5. Check that links, tables, and code blocks display as expected.
 
@@ -214,15 +215,18 @@ print("hello")
 
 ### Navigation ordering
 
-Guides are organized by audience and workflow:
+The menu has six sections, one for each kind of reader:
 
-1. **Student Guides** (Factor Lake User Guide, WRDS Data Preview, Strategy Settings and Run Names)
-2. **Developer Guides** (Architecture, Developer Onboarding, Documentation Contributor, Contributing)
-3. **Admin/Operations Guides** (Streamlit Admin Guide, Deployment, AWS S3 Data Source, Backtests in AWS Lambda, WRDS Data Update Guide)
-4. **Design and Reference** (WRDS Mode Design, WRDS Factor Review, GICS Mapping, Streamlit Styling, Security Scanning)
-5. **Legacy fallback only** (Supabase Setup, Supabase Upload Tool, Supabase Maintenance)
+| Section | For | Pages |
+|---|---|---|
+| **Using the app** | Students and portfolio managers | Factor Lake User Guide, Strategy Settings and Run Names, WRDS Data Preview, WRDS Factor Review |
+| **Developers** | People who change the code or the docs | Developer Onboarding, Contributing, Documentation Contributor, Streamlit Styling, Security Scanning, API Reference |
+| **Operations** | Admins who deploy and run the app and AWS | Deployment, Streamlit Admin Guide, AWS S3 Data Source, Backtests in AWS Lambda |
+| **Data** | People who update or read the WRDS data | WRDS Data Update Guide, Data Dictionary, WRDS Pulls, GICS Mapping |
+| **Design** | Anyone who wants to know how it fits together | Architecture, WRDS Mode Design |
+| **Archive (Legacy)** | Reference for what is no longer in use | Supabase (Legacy) |
 
-When adding a new guide, place it near related guides.
+When adding a new guide, put it in the section of the reader it is for, next to related guides.
 
 ### Guide templates
 
@@ -239,8 +243,8 @@ Consider these sections for new guides:
 ## Quick checklist for adding a new guide
 
 - [ ] Created markdown file in `DOCS/` with clear filename.
-- [ ] Added entry to `mkdocs.yml` under `Guides:` with correct filename.
-- [ ] Added row to quick-links table in `DOCS/index.md`.
+- [ ] Added entry to `mkdocs.yml` under the right section with correct filename.
+- [ ] Added row to that section's quick-links table in `DOCS/index.md`.
 - [ ] Tested locally with `mkdocs serve` (or manually verified syntax).
 - [ ] Committed and pushed to `main` branch.
 - [ ] Verified GitHub Actions workflow passed.
