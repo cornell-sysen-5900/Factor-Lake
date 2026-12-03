@@ -38,7 +38,7 @@ from src.backtest_service import RESULT_RETENTION_TEXT
 from src.saved_analyses import SavedAnalysisError
 from src.trading_costs import has_trading_costs, job_trading_cost
 from src.wrds_gics import describe_gics_filter
-from src.wrds_jobs import describe_hold
+from src.wrds_jobs import describe_hold, describe_weighting
 from Visualizations.portfolio_growth_plot import plot_portfolio_growth
 from Visualizations.top_bottom_portfolio_plot import plot_top_bottom_percent
 
@@ -419,7 +419,7 @@ def _render_header_captions(run: Dict[str, Any], data_source: Optional[str] = No
         f"{label} ({DIRECTION_LABELS.get(directions.get(col, 'top'), 'Higher is better')})"
         for label, col in zip(run['factor_labels'], run['factors'])
     ])
-    weighting_str = "Market Cap Weighted" if settings.get('use_market_cap_weight') else "Equal Weighted"
+    weighting_str = describe_weighting(settings)
     delisting_labels = {
         "zero_return": "Zero Return",
         "hold_cash": "Hold Cash (risk-free rate)",

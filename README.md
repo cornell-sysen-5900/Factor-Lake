@@ -52,6 +52,7 @@ Then open http://localhost:8501
 - Universe filtering at all four GICS levels: sector, industry group, industry and sub-industry
 - New analyses use WRDS only, with data in AWS S3 and backtests in AWS Lambda; saved Legacy analyses remain viewable.
 - WRDS: point-in-time WRDS data with semi-annual, quarterly or monthly rebalancing, run in AWS Lambda (user guide section 15; design in `DOCS/WRDS_MODE_DESIGN.md`)
+- Rank weighting (WRDS): more money to the stocks your factors rank higher (the best of n stocks gets n points, the last 1), to test against equal and market cap weighting; see [Weight by rank](DOCS/FACTOR_LAKE_USER_GUIDE.md#weight-by-rank)
 - Liquidity limit (WRDS): no position above 20%, 10% or 5% of its stock's average daily dollar volume, checked at each rebalance at the portfolio's value; see [Limit positions by daily volume](DOCS/FACTOR_LAKE_USER_GUIDE.md#limit-positions-by-daily-volume)
 - WRDS benchmark comparison against IWM, IWN and IWO ETF total returns
 - Performance metrics: CAGR, period and calendar-year returns, drawdown, Sharpe, Information Ratio, win rate

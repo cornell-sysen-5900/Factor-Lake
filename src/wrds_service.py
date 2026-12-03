@@ -36,6 +36,7 @@ from .wrds_data import DOLLAR_VOLUME_FILE, WRDS_FILES, WrdsData, read_s3_dollar_
 from .wrds_engine import rank_stocks, run_wrds_backtest
 from .wrds_holdings import holdings_file, holdings_parquet
 from .wrds_jobs import (
+    RANK_WEIGHTED,
     WRDS_TOP_PCT,
     describe_hold,
     describe_wrds_job,
@@ -53,8 +54,8 @@ def summarize_wrds_job(job: Dict[str, Any]) -> str:
     A short description of a WRDS job for listings: the data source and frequency, then
     Legacy's summary, e.g. "WRDS, Quarterly | ROE (higher), ROA (higher) | Mixing |
     2002-2026 | $1,000", then how many stocks it holds when that is not the top 10%
-    ("| Top 20 stocks") and its liquidity limit when it has one ("| Liquidity: Max 10% of
-    daily volume"). Stored as S3 metadata, so it is kept ASCII and short.
+    ("| Top 20 stocks"), its liquidity limit when it has one ("| Liquidity: Max 10% of
+    daily volume") and "| Rank Weighted" when it is rank weighted. Stored as S3 metadata, so it is kept ASCII and short.
     """
     frequency = FREQUENCY_LABELS.get(job['frequency'], job['frequency'])
     text = summarize_job(job)
@@ -64,6 +65,8 @@ def summarize_wrds_job(job: Dict[str, Any]) -> str:
         text += f" | {describe_hold(job)}"
     if job.get('liquidity_limit') is not None:
         text += f" | Liquidity: {describe_liquidity_limit(job['liquidity_limit'])}"
+    if job.get('use_rank_weight'):
+        text += f" | {RANK_WEIGHTED}"
     return f"WRDS, {frequency} | {text}".encode('ascii', 'replace').decode()[:500]
 
 
@@ -161,7 +164,7 @@ class WrdsBacktestRunner:
         date = data.month_date(job['rebalance_date'])
         table = rank_stocks(data, date, factors, directions, job['factor_combination'], job['top_pct'],
                             job['use_market_cap_weight'], job['restrict_fossil_fuels'], job['selected_sectors'],
-                            job.get('gics_filter'), job.get('top_n'))
+                            job.get('gics_filter'), job.get('top_n'), options['use_rank_weight'])
         return {'rebalance_date': date.strftime('%Y-%m-%d'), 'columns': list(table.columns),
                 'rows': table.to_dict('records')}, None
 

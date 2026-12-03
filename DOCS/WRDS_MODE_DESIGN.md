@@ -265,6 +265,7 @@ A WRDS job is plain JSON like a Legacy job, built by `build_wrds_job` and checke
 | `top_pct` | 0 < x <= 100, default 10.0; null when `top_n` is set | a job at 10% has the shape and key it had before |
 | `top_n` | whole number >= 1 | only when the run holds a number of stocks instead of a percent; cohort jobs never have it (they hold `cohort_pct`) |
 | `use_market_cap_weight` | bool | |
+| `use_rank_weight` | true | only for rank weighting (with `use_market_cap_weight` false and at least one factor), so equal and market cap weighted jobs keep their shape and key; see `src/wrds_engine.rank_weights` |
 | `factor_combination` | `mixing`, `integrating` | |
 | `restrict_fossil_fuels` | bool | section 2.3 |
 | `selected_sectors` | sorted GICS sector names | older jobs' sector filter; `[]` when `gics_filter` is set |

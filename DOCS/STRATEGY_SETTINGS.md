@@ -45,6 +45,10 @@ WRDS settings with a GICS filter (the sidebar's Filter level) also have `gics_fi
 `sub_industry`) and an empty `selected_sectors`. Older WRDS files, with `selected_sectors`
 only, still import, at the Sector level.
 
+WRDS settings with rank weighting also have `use_rank_weight` (`true`), with `use_market_cap_weight`
+`false`, and at least one factor, even at `top_pct` 100. Files without it, including older ones, import at
+equal or market cap weight.
+
 WRDS settings with a liquidity limit also have `liquidity_limit` (`20`, `10` or `5`: the most a
 position may be, in percent of the stock's daily dollar volume). Files without it, including older
 ones, import at No limit.

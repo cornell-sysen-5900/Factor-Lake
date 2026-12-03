@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
+from app import rank_weight_ui
 from app.calculation_preview import build_calculation_preview, build_wrds_calculation_preview, wrds_preview
 from app.saved_runs import add_saved_run, build_run_label, trading_cost_suffix
 from app.streamlit_config import FACTOR_METADATA, MAX_SAVED_RUNS, WRDS_FACTOR_METADATA
@@ -447,6 +448,11 @@ def wrds_holds_whole_filter(settings: Dict[str, Any]) -> bool:
         return False
 
 
+def wrds_needs_factor(settings: Dict[str, Any]) -> bool:
+    """True when a WRDS run with these settings needs a factor (app/rank_weight_ui.needs_factor)."""
+    return rank_weight_ui.needs_factor(settings)
+
+
 def wrds_run_job(run: Dict[str, Any]) -> Dict[str, Any]:
     """The backtest job of a saved WRDS run, rebuilt from its saved factors and settings."""
     return build_wrds_job('backtest', run['factors'], run['factor_directions'], run['settings'],
@@ -464,8 +470,9 @@ def run_wrds_backtest_logic(user_settings: Dict[str, Any], factor_names: List[st
     """
 
     factor_labels = [f for f in factor_names if f in WRDS_FACTOR_METADATA]
-    if not factor_labels and not wrds_holds_whole_filter(user_settings):
-        st.warning("Select at least one factor before running the analysis.")
+    if not factor_labels and wrds_needs_factor(user_settings):
+        st.warning(rank_weight_ui.NEEDS_FACTOR if user_settings.get('use_rank_weight')
+                   else "Select at least one factor before running the analysis.")
         return None
     if float(user_settings['initial_aum']) <= 0:
         st.warning("Initial AUM must be greater than $0.")
@@ -546,6 +553,8 @@ def open_saved_analysis(text: str) -> Dict[str, Any]:
             {'top_pct': job['top_pct']} if job.get('top_pct', 10.0) != 10.0 else {})
     # WRDS jobs with no liquidity limit (and those saved before it) have no liquidity_limit
     limit = {'liquidity_limit': job['liquidity_limit']} if job.get('liquidity_limit') is not None else {}
+    # Rank weighted WRDS jobs only (equal and market cap weighted jobs have no use_rank_weight)
+    weighting = {'use_rank_weight': True} if job.get('use_rank_weight') else {}
     factor_labels = [job['factor_labels'].get(f, f) for f in job['factors']]
     run_id = st.session_state.next_run_id
     compute = {'hash': saved['id'], 'opened': True, 'cached': True,
@@ -562,7 +571,7 @@ def open_saved_analysis(text: str) -> Dict[str, Any]:
             'settings': {'data_mode': 'wrds', **{k: job[k] for k in (
                 'frequency', 'start_year', 'end_year', 'initial_aum', 'use_market_cap_weight',
                 'factor_combination', 'restrict_fossil_fuels', 'selected_sectors')}, **gics, **hold, **limit,
-                         **costs},
+                         **weighting, **costs},
             'universe': {'restrict_fossil_fuels': job['restrict_fossil_fuels'],
                          'selected_sectors': list(job['selected_sectors']), **gics},
             'calculation_preview': wrds_preview(job),
