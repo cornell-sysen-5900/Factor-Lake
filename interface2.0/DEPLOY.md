@@ -65,7 +65,9 @@ To switch from the direct script to CDK:
 | Direct script | `iam:PassRole` on the role. On the UI function: `lambda:GetFunctionConfiguration`, `CreateFunction`, `UpdateFunctionCode`, `UpdateFunctionConfiguration`, `CreateFunctionUrlConfig`, `UpdateFunctionUrlConfig`, `AddPermission`, `InvokeFunction`, `DeleteFunction` |
 | CDK | A bootstrapped account and the right to deploy CloudFormation stacks. CloudFormation's role needs the Lambda actions above and `iam:PassRole`, plus IAM role creation when `exec_role_arn` is not given |
 
-In the class account the student keys are explicitly denied CloudFormation, so the CDK path needs other keys.
+In the class account (checked on 3 December 2026) the student keys can create the function with the class Lambda
+role but not its URL: `lambda:CreateFunctionUrlConfig` is not allowed. They are also explicitly denied
+CloudFormation. Neither path can finish with those keys until an admin adds the function URL actions.
 
 ## Cost
 
@@ -79,6 +81,7 @@ Under $1 a month, and close to $0 inside Lambda's free tier. The backtest Lambda
 
 ## Notes
 
-- Nothing has been deployed yet; both paths are tested with fake AWS clients and `cdk synth` only.
+- Nothing is deployed. A trial of the direct script was refused at the function URL and rolled itself back; the
+  rest is tested with fake AWS clients and `cdk synth`.
 - Anyone who can read the function's configuration in AWS can read the password. It keeps the public out.
 - `--destroy` leaves the log group `/aws/lambda/<function name>`.
