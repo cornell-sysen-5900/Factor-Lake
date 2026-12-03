@@ -14,6 +14,9 @@ src/backtest_service.py sends every job with data_mode 'wrds' here. For each job
    src/factor_risk.py, in the result's factor_risk): a backtest's holdings first, as
    backtest-results/<hash>.holdings.parquet (one row group per rebalance date), then
    the result JSON (backtest-results/<hash>.json), which lists the holdings' dates.
+   A job with a liquidity limit also reads the folder's dollar_volume_monthly.parquet, and
+   one with volatility targeting its returns_daily.parquet: each is loaded once per
+   container, and only those jobs' data version (so their hash) has that file's ETag.
    The result JSON therefore only exists once its holdings do. Its S3 metadata has the
    job's kind and a short summary, read by the list of saved analyses, and a backtest's
    scores (src/analysis_scores.py), read by the scoreboard.
@@ -32,7 +35,16 @@ from .backtest_service import RESULTS_DIR, _error_code, _is_missing, result_file
 from .factor_risk import wrds_factor_risk
 from .s3_client import S3DataManager
 from .wrds_calendar import FREQUENCY_LABELS
-from .wrds_data import DOLLAR_VOLUME_FILE, WRDS_FILES, WrdsData, read_s3_dollar_volume, read_s3_wrds_data, wrds_dir
+from .wrds_data import (
+    DOLLAR_VOLUME_FILE,
+    RETURNS_DAILY_FILE,
+    WRDS_FILES,
+    WrdsData,
+    read_s3_daily_returns,
+    read_s3_dollar_volume,
+    read_s3_wrds_data,
+    wrds_dir,
+)
 from .wrds_engine import rank_stocks, run_wrds_backtest
 from .wrds_holdings import holdings_file, holdings_parquet
 from .wrds_jobs import (
@@ -45,6 +57,7 @@ from .wrds_jobs import (
     wrds_code_version,
 )
 from .wrds_liquidity import describe_liquidity_limit
+from .wrds_vol_target import DailyReturns, describe_vol_target
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +68,8 @@ def summarize_wrds_job(job: Dict[str, Any]) -> str:
     Legacy's summary, e.g. "WRDS, Quarterly | ROE (higher), ROA (higher) | Mixing |
     2002-2026 | $1,000", then how many stocks it holds when that is not the top 10%
     ("| Top 20 stocks"), its liquidity limit when it has one ("| Liquidity: Max 10% of
-    daily volume") and "| Rank Weighted" when it is rank weighted. Stored as S3 metadata, so it is kept ASCII and short.
+    daily volume") and "| Rank Weighted" when it is rank weighted, and its volatility target
+    ("| Vol target 15% (63-day sample, max 2.0x)"). Stored as S3 metadata, so it is kept ASCII and short.
     """
     frequency = FREQUENCY_LABELS.get(job['frequency'], job['frequency'])
     text = summarize_job(job)
@@ -67,6 +81,8 @@ def summarize_wrds_job(job: Dict[str, Any]) -> str:
         text += f" | Liquidity: {describe_liquidity_limit(job['liquidity_limit'])}"
     if job.get('use_rank_weight'):
         text += f" | {RANK_WEIGHTED}"
+    if job.get('vol_target') is not None:
+        text += f" | Vol target {describe_vol_target(job['vol_target'])}"
     return f"WRDS, {frequency} | {text}".encode('ascii', 'replace').decode()[:500]
 
 
@@ -78,6 +94,7 @@ class WrdsBacktestRunner:
         self.data_dir = data_dir or wrds_dir()
         self._data: Optional[Tuple[str, WrdsData]] = None   # (data version, data)
         self._volume: Optional[Tuple[str, pd.Series]] = None    # (volume file's version, dollar volume)
+        self._daily: Optional[Tuple[str, DailyReturns]] = None   # (daily file's version, daily returns)
 
     def data_version(self) -> str:
         """
@@ -104,6 +121,22 @@ class WrdsBacktestRunner:
             raise ValueError(f"The liquidity limit needs {self.data_dir}/{DOLLAR_VOLUME_FILE}, which is not in "
                              "S3. Build it with scripts/build_dollar_volume.py, or set Liquidity Limit to No "
                              "limit.") from None
+
+    def daily_returns_version(self) -> str:
+        """
+        Identifies the daily returns volatility targeting reads: the S3 ETag of the folder's
+        returns_daily.parquet. Raises ValueError (the job is refused) when the folder has no
+        such file.
+        """
+        try:
+            return f"{RETURNS_DAILY_FILE}:{self._etag(RETURNS_DAILY_FILE)}"
+        except Exception as e:
+            code = str(getattr(e, 'response', {}).get('Error', {}).get('Code', ''))
+            if code not in ('404', 'NoSuchKey', 'NotFound', '403', 'AccessDenied', 'Forbidden'):
+                raise
+            raise ValueError(f"Volatility targeting needs {self.data_dir}/{RETURNS_DAILY_FILE}, which is not in "
+                             "S3. Build it with scripts/build_daily_returns.py, or turn Volatility Targeting "
+                             "off.") from None
 
     def _etag(self, filename: str) -> str:
         head = self.manager.client.head_object(Bucket=self.manager.bucket,
@@ -132,6 +165,19 @@ class WrdsBacktestRunner:
                         f"in {time.perf_counter() - started:.1f} s")
         return self._volume[1]
 
+    def daily_returns(self) -> DailyReturns:
+        """Every stock's daily returns for volatility targeting, reused while their file is unchanged."""
+        version = self.daily_returns_version()
+        if self._daily is None or self._daily[0] != version:
+            self._daily = None
+            started = time.perf_counter()
+            self._daily = (version, read_s3_daily_returns(self.manager, self.data_dir))
+            daily = self._daily[1]
+            logger.info(f"Loaded the daily returns ({self.data_dir}/{RETURNS_DAILY_FILE}, "
+                        f"{len(daily.dates):,} days x {len(daily.permnos):,} stocks) "
+                        f"in {time.perf_counter() - started:.1f} s")
+        return self._daily[1]
+
     def run(self, job: Dict[str, Any], version: Optional[str] = None) -> Tuple[Dict[str, Any], Optional[pd.DataFrame]]:
         """
         Runs a WRDS job (src/wrds_jobs.py) on the WRDS data.
@@ -149,6 +195,8 @@ class WrdsBacktestRunner:
         data = self.data(version)
         if job.get('liquidity_limit') is not None:      # only these jobs read the dollar volume
             data.dollar_volume = self.dollar_volume()
+        if job.get('vol_target') is not None:           # only these jobs read the daily returns
+            data.daily_returns = self.daily_returns()
         factors, directions, options = engine_arguments(job)
         if job['kind'] == 'backtest':
             results, holdings = run_wrds_backtest(data, factors, directions, **options)
@@ -185,9 +233,13 @@ class WrdsBacktestService:
         """The job's result, from the cache when possible (see the module docstring)."""
         validate_wrds_job(job)
         base_version = self.runner.data_version()
-        # A job with a liquidity limit also reads the dollar volume file; other jobs hash as before
-        data_version = (f"{base_version}|{self.runner.volume_version()}" if job.get('liquidity_limit') is not None
-                        else base_version)
+        # A job with a liquidity limit also reads the dollar volume file, and one with volatility
+        # targeting the daily returns file; other jobs hash as before
+        data_version = base_version
+        if job.get('liquidity_limit') is not None:
+            data_version += f"|{self.runner.volume_version()}"
+        if job.get('vol_target') is not None:
+            data_version += f"|{self.runner.daily_returns_version()}"
         key = job_hash(job, data_version, self.code_version)
         filename = result_file(key)
 

@@ -35,6 +35,11 @@ scoreboard), equal to the local result's; cohort comparisons must have none.
 
 Runs with a trading cost must also come back with their cost fields (turnover and cost
 drag, which are printed) and with a lower final value than the same job at 0 bps.
+
+Then the same WRDS backtest with volatility targeting (src/wrds_vol_target.py, default
+settings), checked the same way and with its vol_target block printed. It needs the WRDS
+folder's returns_daily.parquet (scripts/build_daily_returns.py): without that file it is
+skipped, and says so.
 """
 
 import argparse
@@ -60,10 +65,11 @@ from src.lambda_client import DEFAULT_FUNCTION_NAME, BacktestLambdaClient  # noq
 from src.s3_client import S3DataManager  # noqa: E402
 from src.wrds_calendar import FIRST_YEAR as WRDS_FIRST_YEAR  # noqa: E402
 from src.wrds_calendar import LAST_YEAR as WRDS_LAST_YEAR  # noqa: E402
-from src.wrds_data import WRDS_DIR_ENV, wrds_dir  # noqa: E402
+from src.wrds_data import RETURNS_DAILY_FILE, WRDS_DIR_ENV, wrds_dir  # noqa: E402
 from src.wrds_holdings import read_holdings_date  # noqa: E402
 from src.wrds_jobs import build_wrds_job, describe_wrds_job  # noqa: E402
 from src.wrds_service import WrdsBacktestRunner  # noqa: E402
+from src.wrds_vol_target import DEFAULT_VOL_TARGET  # noqa: E402
 
 TOLERANCE = 1e-9
 # Trading cost of the checked cost runs, in bps per trade
@@ -246,6 +252,30 @@ def max_difference(a: Any, b: Any, path: str = '') -> Tuple[float, str]:
     return abs(a - b) / scale, path
 
 
+def check_vol_target(client: BacktestLambdaClient, job: dict) -> int:
+    """The WRDS checks for job with volatility targeting; skipped (0 failures) without the daily returns file."""
+    manager = S3DataManager()
+    try:
+        manager.client.head_object(Bucket=manager.bucket, Key=manager.object_key(f'{wrds_dir()}/{RETURNS_DAILY_FILE}'))
+    except Exception:
+        print(f"\nVolatility targeting: SKIPPED, {wrds_dir()}/{RETURNS_DAILY_FILE} is not in S3 "
+              "(scripts/build_daily_returns.py builds it)")
+        return 0
+    job = dict(job, vol_target=dict(DEFAULT_VOL_TARGET))
+    failures, _ = check_wrds(client, unique=False, job=job)
+    remote, _ = client.run(job)                     # from the cache
+    block = remote.get('vol_target') or {}
+    ok = len(block.get('exposure') or []) == len(remote['rebalance_dates'])
+    if ok:
+        print(f"  vol target: realized {block['realized_vol']:.1%} vs {block['target_pct']:g}% target "
+              f"(without it {block['unscaled_realized_vol']:.1%}), exposure {block['min_exposure']:.2f}-"
+              f"{block['max_exposure']:.2f}x (average {block['avg_exposure']:.2f}x), "
+              f"{block['periods_at_cap']} rebalances at the cap")
+    else:
+        print("  vol target: NO vol_target block in the result")
+    return failures + (not ok)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Compare the backtest Lambda with local backtests.")
     parser.add_argument('--function-name',
@@ -297,6 +327,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         cost_failures, _ = check_wrds(client, unique=False, free_final_value=wrds_free,
                                       job=dict(job, trading_cost_bps=CHECK_TRADING_COST_BPS))
         failures += free_failures + cost_failures
+        failures += check_vol_target(client, job)
 
     print(f"\n{'All checks passed.' if not failures else f'{failures} check(s) failed.'}")
     return 1 if failures else 0

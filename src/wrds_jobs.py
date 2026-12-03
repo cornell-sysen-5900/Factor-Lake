@@ -9,6 +9,7 @@ DOCS/WRDS_MODE_DESIGN.md, section 5. It always has data_mode 'wrds', which Legac
 jobs (src/backtest_jobs.py) never have, so the two can never share a cache key.
 """
 
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,6 +20,7 @@ from .wrds_engine import DEFAULT_TOP_PCT, FACTOR_COMBINATIONS, hold_rule, holds_
 from .wrds_factors import WRDS_FACTOR_COLUMNS
 from .wrds_gics import describe_gics_filter, job_gics_filter, sector_codes, validate_gics_filter
 from .wrds_liquidity import describe_liquidity_limit, job_liquidity_limit
+from .wrds_vol_target import describe_vol_target, job_vol_target
 
 WRDS_JOB_KINDS = ('backtest', 'cohort', 'ranked')
 WRDS_JOB_VERSION = 1
@@ -36,7 +38,10 @@ WRDS_JOB_FIELDS = ('kind', 'data_mode', 'wrds_job_version', 'factors', 'factor_d
 # liquidity_limit (src/wrds_liquidity.LIQUIDITY_LIMITS, percent of daily volume) is there only
 # for backtests with a limit: a job with no limit has no such key. use_rank_weight (true) is
 # there only for rank weighted jobs, so equal and market cap weighted jobs keep their keys.
-WRDS_OPTIONAL_JOB_FIELDS = ('trading_cost_bps', 'gics_filter', 'top_n', 'liquidity_limit', 'use_rank_weight')
+# vol_target (src/wrds_vol_target.job_vol_target: target_pct, window_days, estimator,
+# max_leverage, borrow_spread_bps) is there only for backtests with volatility targeting.
+WRDS_OPTIONAL_JOB_FIELDS = ('trading_cost_bps', 'gics_filter', 'top_n', 'liquidity_limit', 'use_rank_weight',
+                            'vol_target')
 # The weighting options, as the app and results name them
 EQUAL_WEIGHTED, MARKET_CAP_WEIGHTED, RANK_WEIGHTED = 'Equal Weighted', 'Market Cap Weighted', 'Rank Weighted'
 # Top % of a WRDS backtest unless another is chosen (settings' top_pct or top_n), and always of
@@ -81,6 +86,7 @@ def build_wrds_job(kind: str, factors: List[str], factor_directions: Dict[str, s
     settings['liquidity_limit'] is added to backtests only, when it is set (cohorts and
     ranked lists do not size positions by the portfolio's value).
     settings['use_rank_weight'] is added (as true) only when it is set.
+    settings['vol_target'] is added, normalized, to backtests only, when it is set.
     """
     labels = factor_labels or {}
     factors = list(factors)
@@ -116,6 +122,8 @@ def build_wrds_job(kind: str, factors: List[str], factor_directions: Dict[str, s
         job['liquidity_limit'] = float(limit) if _is_number(limit) else limit
     if settings.get('use_rank_weight'):
         job['use_rank_weight'] = True
+    if kind == 'backtest' and settings.get('vol_target') is not None:
+        job['vol_target'] = job_vol_target(settings['vol_target'])
     if kind != 'ranked':
         add_trading_cost(job, settings)
     validate_wrds_job(job)
@@ -215,6 +223,17 @@ def validate_wrds_job(job: Dict[str, Any]) -> None:
             raise ValueError("Choose one weighting: market cap or rank, not both.")
         if not factors:
             raise ValueError("Rank weighting needs at least one factor to rank the stocks by.")
+    if 'vol_target' in job:
+        if job_vol_target(job['vol_target']) is None:                    # readable ValueError otherwise
+            raise ValueError("A job without volatility targeting has no vol_target field.")
+        # Compared as JSON, as the cache key hashes it: 63.0 and 63 are equal in Python, not in JSON
+        if json.dumps(job['vol_target'], sort_keys=True) != json.dumps(job_vol_target(job['vol_target']),
+                                                                         sort_keys=True):
+            raise ValueError("vol_target must be normalized (src/wrds_vol_target.job_vol_target).")
+        if job['kind'] != 'backtest':
+            raise ValueError("vol_target is only for backtests.")
+        if 'liquidity_limit' in job:
+            raise ValueError("Volatility targeting and a liquidity limit cannot be combined yet: choose one.")
 
 
 def _is_number(value: Any) -> bool:
@@ -231,6 +250,7 @@ def engine_arguments(job: Dict[str, Any]) -> Tuple[List[str], Dict[str, str], Di
     options['top_n'] = job.get('top_n')
     options['liquidity_limit'] = job.get('liquidity_limit')
     options['use_rank_weight'] = bool(job.get('use_rank_weight', False))
+    options['vol_target'] = job.get('vol_target')
     return list(job['factors']), dict(job['factor_directions']), options
 
 
@@ -267,5 +287,7 @@ def describe_wrds_job(job: Dict[str, Any]) -> str:
         extra += f", liquidity: {describe_liquidity_limit(job['liquidity_limit']).lower()}"
     if job.get('use_rank_weight'):
         extra += ", rank weighted"
+    if job.get('vol_target') is not None:
+        extra += f", vol target {describe_vol_target(job['vol_target'])}"
     return (f"wrds {job['kind']} {job['frequency']} {job['start_year']}-{job['end_year']} "
             f"{job['factor_combination']}: {factors}{extra}")

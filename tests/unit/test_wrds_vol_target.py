@@ -11,8 +11,13 @@ import pandas as pd
 import pytest
 
 import scripts.build_daily_returns as build_script
+from src.backtest_jobs import job_hash
+from src.backtest_service import BacktestService
+from src.s3_client import S3DataManager
 from src.wrds_data import DEFAULT_WRDS_DIR, RETURNS_DAILY_FILE
 from src.wrds_engine import monthly_growth, portfolio_monthly_returns, run_wrds_backtest
+from src.wrds_jobs import describe_wrds_job, engine_arguments, validate_wrds_job
+from src.wrds_service import summarize_wrds_job
 from src.wrds_vol_target import (
     DAILY_RETURNS_START,
     DEFAULT_VOL_TARGET,
@@ -32,7 +37,7 @@ from src.wrds_vol_target import (
     scaled_monthly_returns,
 )
 from tests.unit.test_wrds_liquidity import daily_files, daily_prices
-from tests.unit.test_wrds_service import PREFIX
+from tests.unit.test_wrds_service import PREFIX, wrds_job
 from tests.unit.wrds_fixtures import RangeS3, put_wrds_files, synthetic_frames
 
 RETURNS_KEY = f'{PREFIX}/{DEFAULT_WRDS_DIR}/{RETURNS_DAILY_FILE}'
@@ -405,3 +410,86 @@ def test_vol_targeting_is_refused_with_a_liquidity_limit_or_without_daily_return
                           last_month='2013-02', vol_target=DEFAULT_VOL_TARGET)
     with pytest.raises(ValueError, match='leverage cap'):
         run(frames, daily, {**DEFAULT_VOL_TARGET, 'max_leverage': 5.0})
+
+
+# ---------------------------------------------------------------------------
+# The job field and the Lambda (src/wrds_jobs.py, src/wrds_service.py)
+# ---------------------------------------------------------------------------
+
+def test_the_job_has_vol_target_only_for_backtests_that_set_it():
+    plain = wrds_job()
+    assert 'vol_target' not in plain and engine_arguments(plain)[2]['vol_target'] is None
+    job = wrds_job(vol_target={**DEFAULT_VOL_TARGET, 'target_pct': 20, 'window_days': 100.0})
+    assert job['vol_target'] == {**DEFAULT_VOL_TARGET, 'target_pct': 20.0, 'window_days': 100}
+    assert engine_arguments(job)[2]['vol_target'] == job['vol_target']
+    assert {k: v for k, v in job.items() if k != 'vol_target'} == plain       # nothing else changes
+    for kind in ('cohort', 'ranked'):
+        assert 'vol_target' not in wrds_job(kind, vol_target=DEFAULT_VOL_TARGET)
+    assert 'vol target 15% (63-day sample, max 2.0x)' in describe_wrds_job(job.copy() | {'vol_target':
+                                                                                        DEFAULT_VOL_TARGET})
+    assert summarize_wrds_job(wrds_job(vol_target=DEFAULT_VOL_TARGET)).endswith(
+        '| Vol target 15% (63-day sample, max 2.0x)')
+
+
+def test_bad_vol_target_jobs_are_refused_readably():
+    job = wrds_job(vol_target=DEFAULT_VOL_TARGET)
+    for bad, match in (({**job, 'vol_target': {**DEFAULT_VOL_TARGET, 'max_leverage': 3.0}}, 'leverage cap'),
+                       ({**job, 'vol_target': {**DEFAULT_VOL_TARGET, 'window_days': 63.0}}, 'normalized'),
+                       ({**job, 'vol_target': None}, 'has no vol_target'),
+                       ({**wrds_job('cohort'), 'vol_target': DEFAULT_VOL_TARGET}, 'only for backtests'),
+                       ({**job, 'liquidity_limit': 10.0}, 'cannot be combined')):
+        with pytest.raises(ValueError, match=match):
+            validate_wrds_job(bad)
+    with pytest.raises(ValueError, match='cannot be combined'):
+        wrds_job(vol_target=DEFAULT_VOL_TARGET, liquidity_limit=10)
+
+
+@pytest.fixture
+def lambda_s3():
+    """A fake S3 with the WRDS files, the daily prices and returns_daily.parquet, built by the script."""
+    s3, _ = _with_daily_prices()
+    assert build_script.main(['--bucket', 'test-bucket', '--upload'], s3=s3) == 0
+    s3.gets.clear()
+    return s3
+
+
+def _service(s3):
+    return BacktestService(S3DataManager(bucket='test-bucket', prefix=PREFIX, client=s3))
+
+
+def test_only_vol_target_jobs_read_the_daily_file_once_and_hash_its_etag(lambda_s3):
+    s3 = lambda_s3
+    service = _service(s3)
+    plain = service.run(wrds_job())
+    assert not [key for key, _ in s3.gets if RETURNS_DAILY_FILE in key]
+    plain_key = job_hash(wrds_job(), service.wrds.runner.data_version(), service.wrds.code_version)
+    assert plain['hash'] == plain_key and RETURNS_DAILY_FILE not in plain['data_version']
+
+    job = wrds_job(vol_target=DEFAULT_VOL_TARGET)
+    response = service.run(job)
+    service.run(wrds_job(vol_target={**DEFAULT_VOL_TARGET, 'target_pct': 20.0}))
+    assert len([key for key, _ in s3.gets if RETURNS_DAILY_FILE in key]) == 1      # kept in the container
+    assert not [key for key, _ in s3.gets if '/prices_daily/' in key]               # never the daily prices
+    assert f'{RETURNS_DAILY_FILE}:' in response['data_version']
+    result = response['result']
+    assert result['vol_target']['target_pct'] == 15.0
+    assert len(result['vol_target']['exposure']) == len(result['rebalance_dates'])
+    assert service.run(job)['cached'] is True                                       # the same job: from the cache
+
+    table = pd.read_parquet(io.BytesIO(s3.objects[RETURNS_KEY][0]))
+    body = io.BytesIO()
+    table.assign(ret=table['ret'] * 2).to_parquet(body, index=False)
+    s3.objects[RETURNS_KEY] = (body.getvalue(), {})                                 # republished
+    again = service.run(job)
+    assert again['hash'] != response['hash'] and again['cached'] is False
+    assert len([key for key, _ in s3.gets if RETURNS_DAILY_FILE in key]) == 2
+    assert service.run(wrds_job())['hash'] == plain_key                             # other jobs keep their key
+
+
+def test_a_vol_target_job_is_refused_without_the_daily_file(lambda_s3):
+    del lambda_s3.objects[RETURNS_KEY]
+    service = _service(lambda_s3)
+    response = service.handle_event({'job': wrds_job(vol_target=DEFAULT_VOL_TARGET)})
+    assert response['status'] == 'error' and response['error_type'] == 'invalid_request'
+    assert RETURNS_DAILY_FILE in response['error'] and 'scripts/build_daily_returns.py' in response['error']
+    assert service.handle_event({'job': wrds_job()})['status'] == 'ok'              # other jobs still run

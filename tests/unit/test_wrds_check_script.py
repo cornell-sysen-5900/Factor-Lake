@@ -13,12 +13,13 @@ import pytest
 import scripts.check_backtest_lambda as check
 from src.backtest_service import BacktestService
 from src.lambda_client import BacktestLambdaClient
-from src.wrds_data import WRDS_DIR_ENV, wrds_dir
+from src.wrds_data import RETURNS_DAILY_FILE, WRDS_DIR_ENV, wrds_dir
 from src.wrds_holdings import holdings_parquet
 from src.wrds_jobs import build_wrds_job
 from tests.unit.test_backtest_lambda import FakeLambda
 from tests.unit.test_wrds_saved import manager, s3  # noqa: F401 (fixtures)
-from tests.unit.wrds_fixtures import WRDS_SETTINGS
+from tests.unit.test_wrds_vol_target import daily_for
+from tests.unit.wrds_fixtures import WRDS_SETTINGS, synthetic_frames
 
 
 class ConfiguredLambda(FakeLambda):
@@ -119,3 +120,32 @@ def test_wrds_check_at_25_bps_needs_its_cost_fields_and_a_lower_final_value(monk
                                       'average_turnover_pct': 100.0, 'total_trading_cost': 1.0,
                                       'cost_drag': 0.0}, free) == 1
     assert check.check_costs(costly, {'final_value': 1.0}, free) == 1                     # no cost fields
+
+
+def _put_daily_returns(manager):
+    """returns_daily.parquet for the synthetic WRDS data: random daily returns of every permno."""
+    daily = daily_for(synthetic_frames())
+    table = pd.DataFrame(daily.returns, index=daily.dates, columns=daily.permnos).stack().rename('ret')
+    table = table.rename_axis(['date', 'permno']).reset_index()
+    body = io.BytesIO()
+    table.to_parquet(body, index=False)
+    manager.client.objects[manager.object_key(f'{wrds_dir()}/{RETURNS_DAILY_FILE}')] = (body.getvalue(), {})
+
+
+def test_the_vol_target_check_is_skipped_without_the_daily_file(monkeypatch, manager, synthetic_job, capsys):
+    client = BacktestLambdaClient('factor-lake-backtest', client=ConfiguredLambda(BacktestService(manager)))
+    monkeypatch.setattr(check, 'S3DataManager', lambda: manager)
+    assert check.check_vol_target(client, check.wrds_sample_job(unique=True)) == 0
+    assert 'Volatility targeting: SKIPPED' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('lambda_class, failures', [(ConfiguredLambda, 0), (SkewedWrdsLambda, 1)])
+def test_the_vol_target_check_compares_lambda_with_local(monkeypatch, manager, synthetic_job, capsys,
+                                                          lambda_class, failures):
+    _put_daily_returns(manager)
+    client = BacktestLambdaClient('factor-lake-backtest', client=lambda_class(BacktestService(manager)))
+    monkeypatch.setattr(check, 'S3DataManager', lambda: manager)
+    assert check.check_vol_target(client, check.wrds_sample_job(unique=True)) == failures
+    out = capsys.readouterr().out
+    assert 'vol target 15% (63-day sample, max 2.0x)' in out and 'cached=True' in out
+    assert '  vol target: realized ' in out and '15% target' in out
