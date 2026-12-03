@@ -5,12 +5,29 @@ adapt automatically to both Terminal and Modern skins.
 """
 
 import html
+import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
 
 def _year_label(raw: object) -> str:
     text = str(raw)
     return text[:4] if len(text) >= 4 else text
+
+
+def year_tick_indices(labels: Sequence[object], max_ticks: int = 8) -> List[int]:
+    """
+    Where the x-axis shows a year: the first point of each calendar year, thinned to at
+    most `max_ticks`, so no year is printed twice (the labels are dates within a year for
+    quarterly and monthly runs). A first year of only a point or two gives way to the next
+    one, so two labels do not overlap at the left edge.
+    """
+    years = [_year_label(label) for label in labels]
+    firsts = [i for i, year in enumerate(years) if i == 0 or year != years[i - 1]]
+    min_gap = len(years) / (max_ticks * 2.0)
+    if len(firsts) > 1 and firsts[1] - firsts[0] < min_gap:
+        firsts = firsts[1:]
+    step = max(1, math.ceil(len(firsts) / max_ticks))
+    return firsts[::step]
 
 
 def _normalize_growth_of_one(values: Sequence[float]) -> List[float]:
@@ -107,12 +124,8 @@ def _axis_grid_svg(
 
     n = len(labels)
     if n > 0:
-        step = max(1, n // 6)
-        indices = list(range(0, n, step))
-        if (n - 1) not in indices:
-            indices.append(n - 1)
         denom = max(1, n - 1)
-        for idx in indices:
+        for idx in year_tick_indices(labels):
             x = pad_l + (idx / denom) * plot_w
             parts.append(
                 f'<text x="{x:.1f}" y="{height - 10}" text-anchor="middle" '

@@ -41,15 +41,17 @@
 
 <div class="card">
   <div class="sub">
-    <strong>Mode:</strong> {{ job.get('data_mode', 'legacy') | upper }} |
-    <strong>Frequency:</strong> {{ job.get('frequency', 'Annual') }} |
+    <strong>Data source:</strong> {{ labels.source_label(job) }} |
+    <strong>Frequency:</strong> {{ labels.frequency_label(job) }} |
     <strong>Period:</strong> {{ job.start_year }}–{{ job.end_year }} |
     <strong>Initial AUM:</strong> ${{ '{:,.0f}'.format(job.initial_aum) }} |
-    <strong>Combination:</strong> {{ job.factor_combination }} |
-    <strong>Weighting:</strong> {{ describe_weighting(job) }}
-    {% if job.get('top_n') %} | <strong>Hold:</strong> Top {{ job.top_n }} stocks{% else %} | <strong>Hold:</strong> Top {{ job.top_pct }}%{% endif %}
-    {% if job.get('trading_cost_bps') %} | <strong>Cost:</strong> {{ job.trading_cost_bps }} bps{% endif %}
-    {% if job.get('liquidity_limit') %} | <strong>Liquidity:</strong> Max {{ job.liquidity_limit }}% ADV{% endif %}
+    <strong>Combination:</strong> {{ labels.combination_label(job) }} |
+    <strong>Weighting:</strong> {{ describe_weighting(job) }} |
+    <strong>Hold:</strong> {{ labels.describe_hold(job) }}
+    {% if job.get('gics_filter') or job.get('selected_sectors') %} | <strong>Filter:</strong> {{ labels.describe_filter(job) }}{% endif %}
+    {% if job.get('restrict_fossil_fuels') %} | <strong>Fossil fuels:</strong> Excluded{% endif %}
+    {% if job.get('trading_cost_bps') %} | <strong>Trading cost:</strong> {{ labels.describe_trading_cost(job) }}{% endif %}
+    {% if job.get('liquidity_limit') %} | <strong>Liquidity limit:</strong> {{ labels.describe_liquidity_limit(job) }}{% endif %}
   </div>
   <div class="sub" style="margin-top:4px">
     <strong>Factors:</strong>

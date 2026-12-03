@@ -42,12 +42,28 @@
       </thead>
       <tbody>
         <tr>
-          <td>Data Mode</td>
-          {% for d in compared %}<td>{{ d.record.job.get('data_mode', 'legacy') | upper }}</td>{% endfor %}
+          <td>Data source</td>
+          {% for d in compared %}<td>{{ labels.source_label(d.record.job) }}</td>{% endfor %}
         </tr>
         <tr>
           <td>Frequency</td>
-          {% for d in compared %}<td>{{ d.record.job.get('frequency', 'Annual') }}</td>{% endfor %}
+          {% for d in compared %}<td>{{ labels.frequency_label(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Factor Combination</td>
+          {% for d in compared %}<td>{{ labels.combination_label(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Hold</td>
+          {% for d in compared %}<td>{{ labels.describe_hold(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Trading Cost</td>
+          {% for d in compared %}<td>{{ labels.describe_trading_cost(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Liquidity Limit</td>
+          {% for d in compared %}<td>{{ labels.describe_liquidity_limit(d.record.job) }}</td>{% endfor %}
         </tr>
         <tr>
           <td>Weighting</td>

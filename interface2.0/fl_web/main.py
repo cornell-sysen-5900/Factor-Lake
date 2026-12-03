@@ -29,7 +29,12 @@ from fl_web.run_store import (
 from fl_web.runner import BacktestLambdaInvoker, RunCoordinator
 from fl_web.storage import ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
 from fl_web.strategy_io import export_strategy_json, import_strategy_json
-from fl_web.validation import ValidationError, holds_whole_filter, validate_and_build_wrds_job
+from fl_web.validation import (
+    ValidationError,
+    build_job_from_request,
+    holds_whole_filter,
+    validate_and_build_wrds_job,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 MAX_SESSIONS = 256
@@ -134,6 +139,7 @@ def create_app(
 
     templates.env.filters["num"] = num
     templates.env.globals["describe_weighting"] = labels.describe_weighting
+    templates.env.globals["labels"] = labels
 
     def get_skin(request: Request) -> str:
         q = request.query_params.get("skin")
@@ -396,7 +402,7 @@ def create_app(
         for rid in st["saved_run_ids"]:
             r = resolve_saved_run(st, rid)
             if r:
-                label = r.get("name") or f"Run {rid[:6]} ({r['job'].get('frequency', 'legacy')})"
+                label = r.get("name") or f"Run {rid[:6]} ({labels.frequency_label(r['job'])})"
                 runs_meta.append({"id": rid, "label": label})
 
         chosen_id = run_id if run_id and resolve_saved_run(st, run_id) else (runs_meta[0]["id"] if runs_meta else None)
@@ -503,10 +509,13 @@ def create_app(
         skin = get_skin(request)
         ctype = request.headers.get("content-type", "")
         if "application/json" in ctype:
-            body = await request.json()
             try:
-                job = validate_and_build_wrds_job(**body)
-            except (ValidationError, TypeError) as exc:
+                body = await request.json()
+            except ValueError:
+                return JSONResponse({"detail": "The request body is not valid JSON."}, status_code=422)
+            try:
+                job = build_job_from_request(body)
+            except ValidationError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=422)
             name = str(body.get("name", ""))
             note = str(body.get("note", ""))

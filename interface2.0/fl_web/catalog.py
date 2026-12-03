@@ -29,6 +29,7 @@ WRDS_FREQUENCY_LABELS: Dict[str, str] = {
 }
 WRDS_DEFAULT_FREQUENCY = "quarterly"
 FACTOR_COMBINATIONS: Tuple[str, ...] = ("mixing", "integrating")
+FACTOR_COMBINATION_LABELS: Dict[str, str] = {"mixing": "Mixing", "integrating": "Integrating"}
 # Portfolio weightings (src/wrds_engine.run_wrds_backtest): the sidebar's key, the job flag
 # that selects it (None: neither flag set), the sidebar label and the name results use.
 WEIGHTINGS: Tuple[str, ...] = ("equal", "mcap", "rank")

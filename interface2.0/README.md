@@ -208,7 +208,7 @@ Never hard-code account-specific values. Pass them via `-c` flags (or a local, g
 cd interface2.0
 ./scripts/build_lambda.sh
 ```
-This installs Linux `x86_64` wheels (`fastapi`, `jinja2`, `mangum`, `python-multipart`) and copies `fl_web/` into `interface2.0/build/` (git-ignored).
+This installs Linux `x86_64` wheels (`fastapi`, `jinja2`, `mangum`) and copies `fl_web/` into `interface2.0/build/` (git-ignored).
 
 ### Bootstrap, Diff, and Deploy
 ```bash
@@ -244,7 +244,7 @@ curl -sS "$API/health"
 # 2. Home page HTML (confirms 200 and /prod/ links)
 curl -sS -o /dev/null -w "%{http_code}\n" "$API/"
 
-# 3. Validation check (empty factors should return 422)
+# 3. Validation check (returns 422 with a readable "detail" message)
 curl -sS -i -X POST "$API/runs" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \

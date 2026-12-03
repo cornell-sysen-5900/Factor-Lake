@@ -5,6 +5,7 @@ Produces request payloads identical to `src/wrds_jobs.build_wrds_job`
 (verified byte-for-byte in `tests/test_parity.py`).
 """
 
+import inspect
 import math
 import re
 from typing import Any, Dict, List, Optional
@@ -213,3 +214,27 @@ def validate_and_build_wrds_job(
     if kind != "ranked" and float(trading_cost_bps) > 0:
         job["trading_cost_bps"] = float(trading_cost_bps)
     return job
+
+
+# Fields a JSON request may have besides the job's own (POST /runs)
+REQUEST_ONLY_FIELDS = ("name", "note")
+
+
+def build_job_from_request(body: Any) -> Dict[str, Any]:
+    """
+    The WRDS job of a JSON request body (POST /runs). Every problem is a ValidationError
+    with a message for the caller: a body that is not an object, unknown or missing fields,
+    and fields of the wrong type. 'name' and 'note' are allowed and ignored here.
+    """
+    if not isinstance(body, dict):
+        raise ValidationError("The request body must be a JSON object.")
+    parameters = inspect.signature(validate_and_build_wrds_job).parameters
+    fields = {k: v for k, v in body.items() if k not in REQUEST_ONLY_FIELDS}
+    if unknown := sorted(k for k in fields if k not in parameters):
+        raise ValidationError(f"Unknown field(s): {', '.join(unknown)}. Allowed fields: {', '.join(parameters)}.")
+    required = [name for name, p in parameters.items() if p.default is inspect.Parameter.empty]
+    if missing := [name for name in required if name not in fields]:
+        raise ValidationError(f"Missing required field(s): {', '.join(missing)}.")
+    if not isinstance(fields["factor_directions"], dict):
+        raise ValidationError('factor_directions must be an object, for example {"ROE": "top"}.')
+    return validate_and_build_wrds_job(**fields)
