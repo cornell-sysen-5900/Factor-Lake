@@ -27,7 +27,7 @@ Both come from the [Factor Lake Supabase Project](https://supabase.com/dashboard
 
 ## Archive the tables
 
-1. Copy `.env.example` to `.env` and fill in `SUPABASE_URL` and `SUPABASE_KEY` (here the service role key, so the script can read the schema).
+1. Copy `.env.example` to `.env`, then uncomment and fill in `SUPABASE_URL` and `SUPABASE_KEY` (here the service role key, so the script can read the schema).
 2. Install the GitHub CLI (`gh`) and sign in (`gh auth login`).
 3. Run the archiver:
 
