@@ -62,7 +62,7 @@ class LoginGate:
 
     def cookie_valid(self, value: Optional[str]) -> bool:
         expiry_text, _, signature = (value or "").partition(".")
-        if not expiry_text.isdigit() or not signature:
+        if not expiry_text.isascii() or not expiry_text.isdigit() or not signature.isascii() or not signature:
             return False
         expiry = int(expiry_text)
         return hmac.compare_digest(signature, self._signature(expiry)) and expiry > self._clock()

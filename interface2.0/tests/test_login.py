@@ -227,7 +227,8 @@ def test_a_forged_or_altered_cookie_is_refused():
     expiry, signature = good.split(".")
     assert gate.cookie_valid(good)
     for bad in (None, "", "x", expiry, f"{expiry}.", f".{signature}", f"{int(expiry) + 86400}.{signature}",
-                f"{expiry}.{'0' * 64}", f"{expiry}.{signature[:-1]}", f"-1.{signature}", good + "0"):
+                f"{expiry}.{'0' * 64}", f"{expiry}.{signature[:-1]}", f"-1.{signature}", good + "0",
+                f"{expiry}.é", f"١٢٣.{signature}", "é"):
         assert not gate.cookie_valid(bad), bad
     client = _client(clock=clock)
     client.cookies.set(COOKIE_NAME, f"{int(expiry) + 86400}.{signature}")
