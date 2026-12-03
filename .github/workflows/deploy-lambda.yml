@@ -7,7 +7,7 @@ name: Deploy Backtest Lambda
 # Required repo settings (Settings -> Secrets and variables -> Actions):
 #   Secrets:   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY - keys that may update the function,
 #              pass its role, upload to s3://.../factor-lake-data/_deploy/ and read the data
-#   Variables: LAMBDA_ROLE_ARN      - e.g. arn:aws:iam::620832638024:role/Sysen5900LambdaExecRole
+#   Variables: LAMBDA_ROLE_ARN      - e.g. arn:aws:iam::<account-id>:role/Sysen5900LambdaExecRole
 #              LAMBDA_FUNCTION_NAME - e.g. sysen5900-factor-lake-backtest
 
 on:
