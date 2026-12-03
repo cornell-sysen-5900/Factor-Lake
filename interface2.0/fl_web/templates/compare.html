@@ -25,6 +25,10 @@
 {% if compared | length < 2 %}
 <div class="alert info">Provide at least 2 valid run IDs above to display the comparison table.</div>
 {% else %}
+<div class="hint" style="margin-bottom:8px">
+  Green marks the best value in each row: the highest return or ratio and the smallest drawdown.
+  Tied analyses are all green; when every analysis ties, none is.
+</div>
 <div class="card" style="padding:0">
   <div class="scroll-x">
     <table class="dense">
@@ -49,11 +53,11 @@
           <td>Weighting</td>
           {% for d in compared %}<td>{{ describe_weighting(d.record.job) }}</td>{% endfor %}
         </tr>
-        {% for idx in range(5) %}
+        {% for row in metric_rows %}
         <tr>
-          <td>{{ compared[0].kpis[idx].label }}</td>
-          {% for d in compared %}
-          <td class="{{ 'pos' if d.kpis[idx].good else 'neg' }}">{{ d.kpis[idx].value }}</td>
+          <td>{{ row.name }}</td>
+          {% for cell in row.cells %}
+          <td class="{{ 'best-cell' if cell.best else '' }}">{{ cell.text }}</td>
           {% endfor %}
         </tr>
         {% endfor %}

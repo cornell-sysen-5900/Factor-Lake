@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, labels, scoreboard, svg_charts
+from fl_web import catalog, compare, labels, scoreboard, svg_charts
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -276,11 +276,7 @@ def create_app(
         initial = float(job.get("initial_aum", 1000.0))
         final_val = float(res.get("final_value", initial))
         p_rets = res.get("yearly_returns") or []
-        ppy = int(res.get("periods_per_year") or 1)
-        n_years = len(p_rets) / ppy if ppy else 0.0
-        cagr = res.get("cagr")
-        if cagr is None:
-            cagr = ((final_val / initial) ** (1.0 / n_years) - 1.0) if n_years > 0 and initial > 0 else 0.0
+        cagr = compare.headline_cagr(job, res)
         sharpe = float(res.get("sharpe_portfolio", 0.0))
         mdd = float(res.get("max_drawdown_portfolio", 0.0))
         win_rate = float(res.get("win_rate", 0.0))
@@ -438,6 +434,7 @@ def create_app(
             **base_ctx(request, st, "Compare", skin),
             "compare_ids": st["compare_ids"],
             "compared": compared,
+            "metric_rows": compare.comparison_rows([d["record"] for d in compared]),
             "errors": errors,
         }
         resp = templates.TemplateResponse(request=request, name="compare.html", context=ctx)

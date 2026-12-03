@@ -98,7 +98,7 @@ Open `http://127.0.0.1:8000` in your browser:
 - **Factor Risk & Liquidity:** Fama-French 5-Factor + Momentum exposures/t-stats and cash drag under the liquidity limit.
 
 ### Comparing Runs
-Open **F3 Compare**, enter 2 to 4 run IDs (from your session or saved WRDS/Legacy S3 IDs), and click **Compare** to view side-by-side KPIs and Growth of \$1 charts.
+Open **F3 Compare**, enter 2 to 4 run IDs (from your session or saved WRDS/Legacy S3 IDs), and click **Compare** to view their settings and KPIs side by side. Green marks the best value in each row (ties are all green; none when every analysis ties), as in the Streamlit app. There is no Compare chart yet.
 
 ### Exporting and Importing a Strategy File
 - **Export:** On **F1 Analysis**, click **Export JSON** to download `factor_lake_strategy.json` (`schema_version: 1`).
