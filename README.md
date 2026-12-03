@@ -51,7 +51,7 @@ Then open http://localhost:8501
 - ESG exclusion (fossil fuel filter)
 - Universe filtering at all four GICS levels: sector, industry group, industry and sub-industry
 - New analyses use WRDS only, with data in AWS S3 and backtests in AWS Lambda; saved Legacy analyses remain viewable.
-- WRDS: point-in-time WRDS data with semi-annual, quarterly or monthly rebalancing, run in AWS Lambda (user guide section 15; design in `DOCS/WRDS_MODE_DESIGN.md`)
+- WRDS: point-in-time WRDS data with semi-annual, quarterly or monthly rebalancing, run in AWS Lambda ([user guide](DOCS/FACTOR_LAKE_USER_GUIDE.md); design in `DOCS/WRDS_MODE_DESIGN.md`)
 - Rank weighting (WRDS): more money to the stocks your factors rank higher (the best of n stocks gets n points, the last 1), to test against equal and market cap weighting; see [Weight by rank](DOCS/FACTOR_LAKE_USER_GUIDE.md#weight-by-rank)
 - Liquidity limit (WRDS): no position above 20%, 10% or 5% of its stock's average daily dollar volume, checked at each rebalance at the portfolio's value; see [Limit positions by daily volume](DOCS/FACTOR_LAKE_USER_GUIDE.md#limit-positions-by-daily-volume)
 - WRDS benchmark comparison against IWM, IWN and IWO ETF total returns
@@ -61,7 +61,7 @@ Then open http://localhost:8501
 - Saved runs: each backtest run is kept as its own tab in Results (newest first, last 5; cleared when the page is refreshed), shows the settings that produced it, and can be removed
 - Strategy files and names: export settings, import WRDS JSON, and rename saved runs. Legacy exports remain available for reference; new Legacy runs are disabled.
 - Clear and rerun: Clear Parameters restores WRDS defaults without changing saved runs or analysis history.
-- Data Viewer: up to 10 WRDS rows, each a different company, from Lambda, with four GICS levels, no download and an approval gate. See [WRDS preview](DOCS/WRDS_DATA_PREVIEW.md).
+- Data Viewer: up to 10 WRDS rows, each a different company, from Lambda, with four GICS levels, no download and an approval gate. See [WRDS Data Preview](DOCS/WRDS_DATA_PREVIEW_ADMIN.md).
 
 ## Project Layout
 

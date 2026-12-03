@@ -16,7 +16,6 @@ The menu has six sections, one for each kind of reader.
 |---|---|
 | [Factor Lake User Guide](FACTOR_LAKE_USER_GUIDE.md) | Student-focused walkthrough for NBA5220/Equity Research workflows |
 | [Strategy Settings and Run Names](STRATEGY_SETTINGS.md) | Export and import strategy JSON files, name saved runs, and add notes |
-| [WRDS Data Preview](WRDS_DATA_PREVIEW.md) | Bounded sample rows, GICS filtering and approval-gated release |
 | [WRDS Factor Review](WRDS_FACTOR_REVIEW.md) | The WRDS factor that replaces each Legacy factor, and the default directions with their reasons |
 
 ### Developers
@@ -38,6 +37,7 @@ The menu has six sections, one for each kind of reader.
 | [Streamlit Admin Guide](STREAMLIT_ADMIN_GUIDE.md) | Team runbook for production deploys, secret rotation, and app operations |
 | [AWS S3 Data Source](AWS_S3_DATA.md) | Where the WRDS data lives in S3, and how to configure, publish and roll it back |
 | [Backtests in AWS Lambda](AWS_LAMBDA_BACKTESTS.md) | How backtests run in Lambda, how the Lambda is deployed and checked, and the 1-year results clean-up |
+| [WRDS Data Preview](WRDS_DATA_PREVIEW_ADMIN.md) | How the Data Viewer's sample rows work, and how to turn them on or off |
 
 ### Data
 

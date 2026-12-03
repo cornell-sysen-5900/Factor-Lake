@@ -1,10 +1,10 @@
 # WRDS mode: design
 
-Status: **built** (all six stages, branch `feature/wrds-mode`), validated on the dev function `sysen5900-factor-lake-backtest-dev`. The review's final decisions are in [Decisions](#decisions) and are worked into the sections below; where the build differs from the first design, the section says so ("As built" notes in 6, 7 and 8, and the stage table in 10). Using WRDS mode: `DOCS/FACTOR_LAKE_USER_GUIDE.md`, section 15. Running and deploying it: `DOCS/AWS_LAMBDA_BACKTESTS.md`, section 9, with the validation table.
+Status: **built** (all six stages, branch `feature/wrds-mode`), validated on the dev function `sysen5900-factor-lake-backtest-dev`. The review's final decisions are in [Decisions](#decisions) and are worked into the sections below; where the build differs from the first design, the section says so ("As built" notes in 6, 7 and 8, and the stage table in 10). Using the app: `DOCS/FACTOR_LAKE_USER_GUIDE.md`. Running and deploying it: `DOCS/AWS_LAMBDA_BACKTESTS.md`, section 9, with the validation table.
 
 WRDS mode was designed as a second data source next to the original data (called **Legacy** below). It backtests on the point-in-time WRDS panel (`pipeline/DATA_DICTIONARY.md`) with semi-annual, quarterly or monthly rebalancing, and it runs **only in AWS Lambda**: the app sends the job and shows the result.
 
-**Now:** WRDS is the only data source for new analyses (PR #87). The data runs from 2002 to 2026 (`wrds_2026_11`, panel from 2002-07). The sidebar has no data source switch, no Lambda switch and no Load Market Data. Legacy analyses saved earlier still open by ID in Results and Compare, and the Legacy engine stays in the code for them. The Data Viewer shows the gated [WRDS data preview](WRDS_DATA_PREVIEW.md). Sections below describe the design as built; where the app has since changed, they say so.
+**Now:** WRDS is the only data source for new analyses (PR #87). The data runs from 2002 to 2026 (`wrds_2026_11`, panel from 2002-07). The sidebar has no data source switch, no Lambda switch and no Load Market Data. Legacy analyses saved earlier still open by ID in Results and Compare, and the Legacy engine stays in the code for them. The Data Viewer shows the gated [WRDS data preview](WRDS_DATA_PREVIEW_ADMIN.md). Sections below describe the design as built; where the app has since changed, they say so.
 
 Contents:
 
@@ -58,7 +58,7 @@ Decided in the stage 1 review:
 | Benchmarks, metrics | `src/benchmarks.py`, `src/performance_metrics.py` | `src/wrds_metrics.py` (IWM, IWN, IWO, Fama-French rf) | separate modules |
 | Results tab | `render_results_tab` | `render_wrds_results_tab` (new `app/components/wrds_results.py`, reusing Legacy's render helpers read-only) | `run['data_mode']` |
 | Saved IDs | `backtest-results/<hash>.json` | the same file layout, plus `<hash>.holdings.parquet` | the saved job's `data_mode` |
-| Data Viewer | Legacy data (no longer shown) | the gated [WRDS data preview](WRDS_DATA_PREVIEW.md): at most 10 rows, each a different company | `app/components/data_viewer.py`, `src/wrds_preview.py` |
+| Data Viewer | Legacy data (no longer shown) | the gated [WRDS data preview](WRDS_DATA_PREVIEW_ADMIN.md): at most 10 rows, each a different company | `app/components/data_viewer.py`, `src/wrds_preview.py` |
 
 ### 1.2 How Legacy results stay unchanged
 
@@ -461,7 +461,7 @@ for Mixing and Integrating, equal and cap weight, mixed directions, and `top_pct
 | Saved runs | Each run keeps `data_mode` and `frequency`; tabs read "Run 2: WRDS, Quarterly" ("(opened)" when opened by ID; the factors are in the header). Legacy labels are unchanged. Up to `MAX_SAVED_RUNS` tabs, Legacy and WRDS mixed. |
 | Share by ID | As Legacy (section 5.4). An opened WRDS run loads its holdings and ranked lists the same way. |
 | Session history | As today. |
-| Data Viewer | The gated [WRDS data preview](WRDS_DATA_PREVIEW.md): at most 10 rows, each a different company, filtered by GICS, served by the Lambda from a small index. No download. |
+| Data Viewer | The gated [WRDS data preview](WRDS_DATA_PREVIEW_ADMIN.md): at most 10 rows, each a different company, filtered by GICS, served by the Lambda from a small index. No download. |
 
 **Without Lambda** (`FACTOR_LAKE_BACKTEST_LAMBDA` not set): the sidebar notes "WRDS mode runs in AWS Lambda, which is not configured for this app." and Run Portfolio Analysis is disabled. A saved analysis ID (WRDS or Legacy) can still be opened if the app has S3 read access (results and holdings are read straight from S3). Its Ranked stocks and Generate Comparison buttons are then disabled with the same note.
 
@@ -497,7 +497,7 @@ The WRDS test files in `tests/unit/` (there is no data source switch to test sin
 | `test_wrds_gics_results.py`, `test_wrds_hold_display.py` | the GICS filter and Hold choice in Results, Holdings, Compare, strategy JSON files and opened analyses |
 | `test_wrds_saved.py` | old Legacy IDs (fixtures written by `main`'s code) and WRDS IDs open with the same results and holdings |
 | `test_wrds_lists.py` | WRDS analyses in the session, browser and saved-analysis lists |
-| `test_wrds_preview.py` | the [WRDS data preview](WRDS_DATA_PREVIEW.md): the index gives the same rows as filtering the full panel, 10 different companies at most, the release gate, the versioned index upload and the client's response checks |
+| `test_wrds_preview.py` | the [WRDS data preview](WRDS_DATA_PREVIEW_ADMIN.md): the index gives the same rows as filtering the full panel, 10 different companies at most, the release gate, the versioned index upload and the client's response checks |
 | `test_wrds_preview_app.py` | WRDS-only runs (Legacy inputs and settings cannot come back) and the Data Viewer: GICS lists, no year picker, no download, escaped HTML, rows released when filters change or the tab is left |
 | `scripts/check_backtest_lambda.py` | in AWS after each deploy: one quarterly WRDS backtest end to end (`--skip-wrds` leaves it out); a cached repeat equals the first run; the WRDS engine run locally on the S3 files equals the Lambda result |
 | Stage 6 validation | a monthly cap-weighted run of the whole universe tracks IWM: correlation of monthly returns at least 0.99 and annualized tracking error at most 3%. The prototype passed; the measured numbers stay out of the repo |
@@ -515,7 +515,7 @@ All eleven questions from the stage 1 review are decided; see [Decisions](#decis
 | R1 | An edit to a shared file changes Legacy results | `test_legacy_pinned.py` compares whole Legacy results with `main`'s; WRDS code lives in new modules (a changed Legacy cache key alone is allowed) |
 | R2 | Look-ahead creeps in through a new factor or filter | factor allowlist; look-ahead tests that change future rows |
 | R3 | The sector filter uses today's GICS | documented in the UI tooltip and in this design; historical GICS would need a new pipeline pull |
-| R4 | Licensed WRDS values are shown in the app (holdings, ranked lists, factor values, the Data Viewer preview) and in shared IDs | same private bucket and access model as Legacy; no WRDS data in the repo; the Data Viewer shows only a gated preview of at most 10 rows, with no download ([WRDS data preview](WRDS_DATA_PREVIEW.md)); check the WRDS terms before the class demo |
+| R4 | Licensed WRDS values are shown in the app (holdings, ranked lists, factor values, the Data Viewer preview) and in shared IDs | same private bucket and access model as Legacy; no WRDS data in the repo; the Data Viewer shows only a gated preview of at most 10 rows, with no download ([WRDS data preview](WRDS_DATA_PREVIEW_ADMIN.md)); check the WRDS terms before the class demo |
 | R5 | Big holdings files for many-factor monthly Mixing runs | Parquet with one row group per date, read per date, so the app never downloads the whole file |
 | R6 | Cold starts download about 165 MB | one GET per file per container; warm reuse; at most a few seconds in region |
 | R7 | Rounding differs between the Mac and Lambda | ties broken by `permno`; comparisons use a relative tolerance of 1e-9, as the Legacy check does |
@@ -533,7 +533,7 @@ All eleven questions from the stage 1 review are decided; see [Decisions](#decis
 | 3 | WRDS engine (not deployed) | `src/wrds_data.py`, `src/wrds_engine.py` (metrics included; no separate `wrds_metrics.py`), `src/wrds_service.py` (runner), `scripts/check_wrds_engine.py`, `tests/unit/wrds_fixtures.py`, `test_wrds_engine.py`, `test_wrds_lookahead.py`, `test_wrds_service.py` | `src/performance_metrics.py` (`periods_per_year`), `src/s3_client.py` (`read_bytes`); the dispatch in `src/backtest_service.py` and `FACTOR_LAKE_WRDS_DIR` in the deploy script move to stage 4 |
 | 4 | jobs, cache, holdings, Lambda wiring (dev function only) | `src/wrds_jobs.py`, `src/wrds_holdings.py`, `app/components/wrds_results.py` (a first results view), `tests/fixtures/saved_main_*.json` (written by `main`'s code), `test_wrds_jobs.py`, `test_wrds_saved.py` | `src/wrds_service.py` (the cached service), `src/wrds_engine.py` (`rank_stocks`), `src/backtest_service.py` (routing, shared `_respond`), `src/backtest_jobs.py` (`code_version(sources=...)`), `src/saved_analyses.py` (message names the job kind), `app/streamlit_utils.py`, `app/streamlit_app.py`, `app/components/results_tab.py` (one dispatch), `scripts/deploy_backtest_lambda.py` (`--leave-lifecycle-rules`, `--wrds-dir`) |
 | 5 | feature parity (no Lambda code changed, so no redeploy) | `app/wrds_tables.py`, `Visualizations/wrds_plots.py`, `tests/unit/results_snapshot.py` with `tests/fixtures/legacy_results_render_main.json` (Legacy's Results tab rendered by `main`'s code), `test_wrds_results.py` | `app/components/wrds_results.py` (the full view), `app/streamlit_utils.py` (tab labels), `app/streamlit_config.py` (factor units), `app/streamlit_app.py` (Data Viewer note) |
-| 6 | validation and docs (dev function only) | | `DOCS/AWS_LAMBDA_BACKTESTS.md` (section 9 and the validation table), `DOCS/FACTOR_LAKE_USER_GUIDE.md` (section 15), `README.md`, `mkdocs.yml`, this design (status). The validation ran from scripts outside the repo (direct Lambda invokes and the app driven against the dev function) instead of a `--wrds` flag on `scripts/check_backtest_lambda.py`; `scripts/check_wrds_engine.py` is the repeatable local check |
+| 6 | validation and docs (dev function only) | | `DOCS/AWS_LAMBDA_BACKTESTS.md` (section 9 and the validation table), `DOCS/FACTOR_LAKE_USER_GUIDE.md`, `README.md`, `mkdocs.yml`, this design (status). The validation ran from scripts outside the repo (direct Lambda invokes and the app driven against the dev function) instead of a `--wrds` flag on `scripts/check_backtest_lambda.py`; `scripts/check_wrds_engine.py` is the repeatable local check |
 | follow-up | WRDS results drawn by Legacy's render functions (UI only, no redeploy) | | `app/components/results_tab.py` and Legacy's two chart files (optional names, periods and a date axis; defaults unchanged), `app/components/wrds_results.py`, `app/wrds_tables.py`, `Visualizations/wrds_plots.py` (only the period returns chart), `test_wrds_results.py` (compared with `main`'s Legacy render), section 8 |
 
 Ideas taken from the old `feature/sub-annual-rebalancing` branch: month-end rebalance dates, date labels on the plots with thinned ticks, and cohort CAGR in calendar years. Avoided from it: an annual risk-free rate applied to every period, delisted positions at 0%, and a universe that was not point in time.
