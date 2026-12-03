@@ -2,10 +2,12 @@
 Asynchronous run orchestration for Interface 2.0.
 
 Supports:
-1. Serverless self-invoking worker (AWS Lambda + DynamoDB RunStore):
+1. Serverless self-invoking worker (AWS Lambda + a shared RunStore, S3 by default):
    POST /runs -> RunStore.create -> self-invoke (InvocationType="Event") -> 202.
    Worker calls existing backtest Lambda with RequestResponse. A run is Queued until its
    worker starts, Running in AWS Lambda while the backtest Lambda works, then Done.
+   When the function's role may not invoke the function itself (an existing role the
+   deploy cannot change), the run is done inside the POST /runs request instead.
 2. Local dev background thread (Uvicorn + InMemoryRunStore).
 3. Fallback `event_s3_poll` mode when DynamoDB or self-invocation is unavailable.
 """
@@ -127,6 +129,21 @@ class BacktestLambdaInvoker:
         except Exception as exc:
             return {"status": "error", "message": f"WRDS preview unavailable: {exc}"}
 
+    def ping(self) -> Dict[str, Any]:
+        """Asks the backtest Lambda for its `ping` answer (no backtest runs). Raises when it cannot be reached."""
+        if not self.function_name:
+            raise BacktestInvocationError("Backtest Lambda is not configured (set FACTOR_LAKE_BACKTEST_LAMBDA).")
+        response = self.client.invoke(
+            FunctionName=self.function_name,
+            InvocationType="RequestResponse",
+            Payload=json.dumps({"action": "ping"}).encode("utf-8"),
+        )
+        raw = response["Payload"].read() if hasattr(response["Payload"], "read") else response["Payload"]
+        payload = json.loads(raw or b"{}")
+        if response.get("FunctionError") or payload.get("status") != "ok":
+            raise BacktestInvocationError(f"Backtest Lambda did not answer the ping: {payload}")
+        return payload
+
     def invoke_event(self, function_name: str, payload: Dict[str, Any]) -> None:
         """Asynchronously invokes a Lambda function (`InvocationType='Event'`)."""
         self.client.invoke(
@@ -199,11 +216,19 @@ class RunCoordinator:
             self.store.update(run_id, {"status": "running", "stage": STAGE_RUNNING,
                                        "stage_index": RUN_STAGES.index(STAGE_RUNNING), "mode": "event_s3_poll"})
         elif self.self_lambda_name:
-            self.invoker.invoke_event(
-                self.self_lambda_name,
-                {"_worker": "run_backtest", "run_id": run_id, "job": job},
-            )
-            # Still queued: the worker marks it running when it starts (execute_worker)
+            try:
+                self.invoker.invoke_event(
+                    self.self_lambda_name,
+                    {"_worker": "run_backtest", "run_id": run_id, "job": job},
+                )
+                # Still queued: the worker marks it running when it starts (execute_worker)
+            except Exception as exc:
+                # The role may not invoke this function (a role the deploy could not change).
+                # Do the run inside this request: a function URL waits as long as the Lambda
+                # runs, and the record says how it was dispatched.
+                reason = f"{type(exc).__name__}: {exc}"[:300]
+                self.store.update(run_id, {"dispatch": "inline", "dispatch_error": reason})
+                self.execute_worker(run_id, job)
         else:
             self._background_launcher(lambda: self.execute_worker(run_id, job))
         return run_id
