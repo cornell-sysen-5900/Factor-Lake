@@ -27,7 +27,7 @@ The menu has six sections, one for each kind of reader.
 | [Contributing](CONTRIBUTING.md) | Development workflow and standards |
 | [Documentation Contributor](DOCS_CONTRIBUTOR_GUIDE.md) | How to add and edit guides, update navigation, and publish docs to the site |
 | [Streamlit Styling](STREAMLIT_STYLING_GUIDE.md) | How to change the app's colors, layout and CSS |
-| [Security Scanning](<Bandit & Safety.md>) | Bandit and Safety CI integration |
+| [Security Scanning](SECURITY_SCANNING.md) | Bandit and Safety CI integration |
 | [API Reference](reference/SUMMARY.md) | Auto-generated docs for every function and class in the codebase |
 
 ### Operations

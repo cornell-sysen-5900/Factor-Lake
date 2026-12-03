@@ -146,7 +146,7 @@ Changing a backtest engine file (`ENGINE_SOURCES` in `src/backtest_jobs.py`, `WR
 - `DOCS/CONTRIBUTING.md` - Contribution guidelines
 - `DOCS/DEPLOYMENT.md` - Streamlit Community Cloud deployment
 - `DOCS/STREAMLIT_STYLING_GUIDE.md` - Styling and UI customization
-- `DOCS/Bandit & Safety.md` - Security scanning notes
+- `DOCS/SECURITY_SCANNING.md` - Security scanning notes
 
 ## Deployment
 

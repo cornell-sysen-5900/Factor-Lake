@@ -1,10 +1,19 @@
 site_name: Factor-Lake
 site_description: API Reference and Guides for the Factor-Lake Portfolio Analysis System
+site_url: https://cornell-sysen-5900.github.io/Factor-Lake/   # Where the Deploy MkDocs workflow publishes the site
+repo_url: https://github.com/cornell-sysen-5900/Factor-Lake   # The "view on GitHub" link in the site header
+repo_name: cornell-sysen-5900/Factor-Lake
+edit_uri: edit/main/DOCS/
 docs_dir: DOCS
 site_dir: site
+exclude_docs: |
+  # The build script (see gen-files below) runs at build time and is not published
+  gen_ref_pages.py
 
 theme:
   name: material
+  icon:
+    repo: fontawesome/brands/github
   palette:
     - scheme: slate
       primary: red
@@ -68,7 +77,7 @@ nav:
     - Contributing: CONTRIBUTING.md
     - Documentation Contributor: DOCS_CONTRIBUTOR_GUIDE.md
     - Streamlit Styling: STREAMLIT_STYLING_GUIDE.md
-    - Security Scanning: Bandit & Safety.md
+    - Security Scanning: SECURITY_SCANNING.md
     - API Reference: reference/         # Navigated by the auto-generated SUMMARY.md
   - Operations:
     - Deployment: DEPLOYMENT.md

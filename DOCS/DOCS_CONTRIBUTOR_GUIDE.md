@@ -99,7 +99,7 @@ uv sync --group docs
 uv run mkdocs serve
 ```
 
-3. Open the local site at `http://127.0.0.1:8000/`.
+3. Open the local site at `http://127.0.0.1:8000/Factor-Lake/`.
 4. Verify the new page appears in the navigation and renders correctly.
 5. Check that links, tables, and code blocks display as expected.
 

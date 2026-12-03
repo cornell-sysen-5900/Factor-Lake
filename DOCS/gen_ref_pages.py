@@ -66,6 +66,7 @@ REDIRECTS = {
     "SUPABASE_SETUP": "SUPABASE_LEGACY",
     "SUPABASE_UPLOAD_TOOL": "SUPABASE_LEGACY",
     "SUPABASE_MAINTENANCE_GUIDE": "SUPABASE_LEGACY",
+    "Bandit & Safety": "SECURITY_SCANNING",
 }
 REDIRECT_PAGE = """<!doctype html>
 <html lang="en">
@@ -88,6 +89,7 @@ for old, new in REDIRECTS.items():
 for source, page in COPIED_PAGES.items():
     with mkdocs_gen_files.open(page, "w") as fh:
         fh.write(_site_links((ROOT / source).read_text(encoding="utf-8"), Path(source)))
+    mkdocs_gen_files.set_edit_path(page, Path("..") / source)
 
 for package in SOURCE_PACKAGES:
     package_dir = ROOT / package
@@ -120,8 +122,8 @@ for package in SOURCE_PACKAGES:
             fh.write(f"# `{ident}`\n\n")
             fh.write(f"::: {ident}\n")
 
-        # Wire the "edit this page" link back to the real source file.
-        mkdocs_gen_files.set_edit_path(doc_path, path.relative_to(ROOT))
+        # Wire the "edit this page" link back to the real source file (edit paths start at DOCS/).
+        mkdocs_gen_files.set_edit_path(doc_path, Path("..") / path.relative_to(ROOT))
 
 # Write the auto-generated navigation file consumed by mkdocs-literate-nav.
 with mkdocs_gen_files.open("reference/SUMMARY.md", "w") as nav_file:
