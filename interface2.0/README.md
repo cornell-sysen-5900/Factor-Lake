@@ -24,7 +24,7 @@ Interface 2.0 is a lightweight, fast alternative to the Streamlit UI for running
     Otherwise the Data Viewer says "WRDS sample rows aren't available yet.", as the Streamlit app does.
 - **Read-only Legacy support:** Open and compare older saved Legacy S3 analysis IDs without running new Legacy backtests.
 - **No chart library:** Growth of \$1 (with benchmark selector: IWM / IWO / IWN), Drawdown, Yearly Returns Heatmap, and Top vs Bottom Cohorts are rendered as crisp server-side SVG directly from real backtest outputs.
-- **Asynchronous execution:** `POST /runs` returns immediately (`202 Accepted`) and the UI polls `GET /runs/{id}` every 2 seconds through stages (*Loading data* → *Ranking* → *Rebalancing* → *Metrics*), with exact error reporting, timeout detection, and a one-click **Re-run** button.
+- **Asynchronous execution:** `POST /runs` returns immediately (`202 Accepted`) and the UI polls `GET /runs/{id}` every 2 seconds. The panel shows only what is known (*Queued* → *Running in AWS Lambda* → *Done*, with the seconds elapsed), with exact error reporting, timeout detection, and a one-click **Re-run** button.
 - **Strategy JSON Import/Export:** Save and reload complete WRDS strategies (`schema_version: 1`).
 - **Two Skins in One Stylesheet** (`fl_web/static/theme.css`, CSS variables):
   - **Terminal** *(default)*: Bloomberg-inspired black background (`#000000`), amber accent (`#ffa028`), monospace typography, square corners, green/red reserved strictly for gains/losses, amber status bar, and `F1`–`F6` tab labels.
@@ -82,7 +82,7 @@ Open `http://127.0.0.1:8000` in your browser:
 
 ### Running a Backtest
 1. Click **Run Backtest**. The request is validated against strict allowlists before reaching AWS.
-2. A live progress panel polls `GET /runs/{id}` every 2 seconds through **Loading data → Ranking → Rebalancing → Metrics**.
+2. A live progress panel polls `GET /runs/{id}` every 2 seconds and shows **Queued → Running in AWS Lambda → Done** with the seconds elapsed. The backtest Lambda reports no progress while it runs, so there are no finer stages.
 3. If the backtest Lambda returns an error or times out, the exact message is displayed alongside a **Re-run** button.
 4. On completion, the page automatically redirects to **F2 Results**.
 

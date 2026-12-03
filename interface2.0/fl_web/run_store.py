@@ -10,7 +10,12 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-RUN_STAGES = ("Loading data", "Ranking", "Rebalancing", "Metrics")
+# What is actually known about a run: it waits for its worker, the backtest Lambda is
+# working on it, or its result is back. The Lambda reports no progress while it runs, so
+# there are no finer stages.
+STAGE_QUEUED, STAGE_RUNNING, STAGE_DONE = "Queued", "Running in AWS Lambda", "Done"
+RUN_STAGES = (STAGE_QUEUED, STAGE_RUNNING, STAGE_DONE)
+STAGE_FAILED, STAGE_TIMEOUT = "Failed", "Timed out"
 DEFAULT_TTL_SECONDS = 24 * 3600
 DEFAULT_WORKER_TIMEOUT_SECONDS = 600
 

@@ -12,7 +12,7 @@
    - Legacy analyses remain **read-only** for opening and comparing older saved analysis IDs from S3. No new Legacy backtests are submitted.
 4. **Serverless Lambda + Mangum + API Gateway with Self-Invoking Worker:**
    - `POST /runs` validates inputs against strict allowlists, creates a run record in `RunStore`, async-invokes the same web Lambda (`InvocationType="Event"`) with a worker event payload `{"_worker": "run_backtest", "run_id": ..., "job": ...}`, and returns `run_id` immediately (well within API Gateway's 29-second limit).
-   - The worker branch in `fl_web.lambda_handler.handler` calls the **existing** backtest Lambda synchronously (`InvocationType="RequestResponse"`), updates the `RunStore` record through stages (`Loading data` -> `Ranking` -> `Rebalancing` -> `Metrics` -> `completed` / `failed`), and records exact errors.
+   - The worker branch in `fl_web.lambda_handler.handler` calls the **existing** backtest Lambda synchronously (`InvocationType="RequestResponse"`), marks the `RunStore` record `Running in AWS Lambda` when it starts and `Done` / `Failed` when the call returns (a run is `Queued` until then), and records exact errors.
    - `GET /runs/{id}` reads the record from `RunStore` (detecting worker timeouts if elapsed > `WORKER_TIMEOUT_SECONDS`) and returns an HTMX fragment polling with `hx-trigger="every 2s"` until terminal state.
    - `RunStore` is behind a small interface with two implementations:
      - `InMemoryRunStore` for local `uvicorn` development (background thread worker).
@@ -38,10 +38,9 @@ Interface 2.0 Web Lambda (Mangum + Worker, timeout up to 15 min)
    │     ├── GET /runs/{id} -> RunStore.get(id) -> polling HTML (every 2s) or Results redirect/fragment
    │     └── GET /results, /compare, /scoreboard, /data-viewer, /about -> read-only S3 + Jinja2/SVG
    └── Worker mode ({"_worker": "run_backtest", ...}):
-         ├── Stage 1: Loading data
-         ├── Stage 2: Ranking
-         ├── Stage 3: Rebalancing  ── RequestResponse ──▶ Existing Backtest Lambda (UNCHANGED)
-         ├── Stage 4: Metrics      ◀── result / S3 link ──  (reads WRDS Parquet, caches in S3)
+         ├── RunStore.update(running: "Running in AWS Lambda")
+         ├── invoke  ── RequestResponse ──▶ Existing Backtest Lambda (UNCHANGED)
+         │           ◀── result / S3 link ──  (reads WRDS Parquet, caches in S3)
          └── RunStore.update(completed | failed, result/hash/error)
 ```
 

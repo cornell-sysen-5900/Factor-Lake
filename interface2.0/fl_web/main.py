@@ -7,6 +7,7 @@ Terminal & Modern CSS variable skins, and `/prod` stage root_path support.
 import html
 import math
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -356,6 +357,11 @@ def create_app(
             return st["opened_saved"][run_id]
         return None
 
+    def status_ctx(request: Request, rec: Dict[str, Any]) -> Dict[str, Any]:
+        """The run status fragment's context: the record, the stages, and the seconds since it was submitted."""
+        elapsed = max(0, int(time.time() - float(rec.get("created_at") or time.time())))
+        return {"request": request, "run": rec, "stages": RUN_STAGES, "elapsed": elapsed}
+
     def register_saved_run(st: Dict[str, Any], run_id: str) -> None:
         ids = [rid for rid in st["saved_run_ids"] if rid != run_id]
         st["saved_run_ids"] = ([run_id] + ids)[: catalog.MAX_SAVED_RUNS]
@@ -525,7 +531,7 @@ def create_app(
             return attach_cookies(resp, sid, skin)
 
         rec = coordinator.get_run(run_id)
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(
             request=request, name="partials/run_status.html", context=ctx, status_code=202
         )
@@ -555,7 +561,7 @@ def create_app(
             resp.headers["HX-Redirect"] = target
             return attach_cookies(resp, sid, skin)
 
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(request=request, name="partials/run_status.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
@@ -568,7 +574,7 @@ def create_app(
             return HTMLResponse('<div class="alert err">Original run not found.</div>', status_code=404)
         new_id = coordinator.submit_run(old["job"], name=old.get("name", ""), note=old.get("note", ""))
         rec = coordinator.get_run(new_id)
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(
             request=request, name="partials/run_status.html", context=ctx, status_code=202
         )
