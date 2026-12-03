@@ -59,6 +59,8 @@ plugins:
 
 markdown_extensions:
   - md_in_html
+  - admonition                           # With pymdownx.details: collapsed ??? note "Details" blocks
+  - pymdownx.details
   - pymdownx.superfences:               # Renders ```mermaid blocks as diagrams (ARCHITECTURE.md)
       custom_fences:
         - name: mermaid

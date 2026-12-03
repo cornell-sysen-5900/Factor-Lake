@@ -205,6 +205,17 @@ print("hello")
 [External link](https://example.com)
 ```
 
+### Collapsed details
+
+Put detailed rules a reader can skip in a collapsed block, indented 4 spaces. It opens on click on the docs
+site; GitHub shows it as plain text.
+
+```markdown
+??? note "Details"
+
+    - A detailed rule.
+```
+
 ## Organization and naming conventions
 
 ### Filename naming
