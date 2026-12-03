@@ -76,6 +76,31 @@ def _default_ui_state() -> Dict[str, Any]:
     }
 
 
+class StagePathMiddleware:
+    """
+    Makes the request path include the stage prefix before routing.
+
+    API Gateway sends a REST proxy request's path without the stage ("/static/theme.css")
+    while the app's root_path is the stage ("/prod"). Routes still match, but a mounted
+    app (the static files) then looks for "static/theme.css" inside its own folder and
+    answers 404, so the deployed pages had no stylesheet. With the prefix in the path, as
+    ASGI expects, routes and mounts both resolve.
+    """
+
+    def __init__(self, app: Any, root_path: str):
+        self.app = app
+        self.root_path = root_path
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and self.root_path:
+            path = scope.get("path", "")
+            if path != self.root_path and not path.startswith(self.root_path + "/"):
+                scope = {**scope, "path": self.root_path + path}
+                if scope.get("raw_path") is not None:
+                    scope["raw_path"] = self.root_path.encode() + scope["raw_path"]
+        await self.app(scope, receive, send)
+
+
 def _build_run_store() -> RunStore:
     table = os.environ.get("RUNS_TABLE_NAME", "").strip()
     if table:
@@ -103,6 +128,7 @@ def create_app(
         version="2.0.0",
         root_path=effective_root,
     )
+    app.add_middleware(StagePathMiddleware, root_path=effective_root)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
