@@ -18,7 +18,6 @@ The docs site is built with [MkDocs](https://www.mkdocs.org/user-guide/writing-y
 |---|---|
 | GitHub Repo | [Factor-Lake GitHub Repo](https://github.com/cornell-sysen-5900/Factor-Lake) |
 | Streamlit App | [Factor-Lake Streamlit App](https://cornellfactorlake.streamlit.app/) |
-| Supabase Project | [Factor Lake Supabase Project](https://supabase.com/dashboard/project/ozusfgnnzanaxpcfidbm) |
 | Trello Board | [Quant Finance Project Trello](https://trello.com/b/fFJ81SzB/quantfinanceproj) |
 | ScrumPoker | [ScrumPoker Online](https://www.scrumpoker-online.org/en/) |
 | Streamlit Cloud | [Streamlit Cloud](https://share.streamlit.io/) |
@@ -209,7 +208,7 @@ print("hello")
 
 ### Filename naming
 
-- Use UPPERCASE_WITH_UNDERSCORES for guide names (e.g., `TESTING_GUIDE.md`, `SUPABASE_MAINTENANCE_GUIDE.md`).
+- Use UPPERCASE_WITH_UNDERSCORES for guide names (e.g., `TESTING_GUIDE.md`, `STREAMLIT_ADMIN_GUIDE.md`).
 - Keep filenames descriptive but concise (max 40 characters).
 - Avoid spaces; use underscores instead.
 
@@ -217,10 +216,11 @@ print("hello")
 
 Guides are organized by audience and workflow:
 
-1. **Student Guides** (Factor Lake User Guide)
-2. **Developer Guides** (Developer Onboarding, Contributing)
-3. **Admin/Operations Guides** (Streamlit Admin Guide, Supabase Maintenance, Deployment)
-4. **Setup and Reference** (Supabase Setup, Streamlit Styling, Security Scanning, Reorganization Summary)
+1. **Student Guides** (Factor Lake User Guide, WRDS Data Preview, Strategy Settings and Run Names)
+2. **Developer Guides** (Architecture, Developer Onboarding, Documentation Contributor, Contributing)
+3. **Admin/Operations Guides** (Streamlit Admin Guide, Deployment, AWS S3 Data Source, Backtests in AWS Lambda, WRDS Data Update Guide)
+4. **Design and Reference** (WRDS Mode Design, WRDS Factor Review, GICS Mapping, Streamlit Styling, Security Scanning)
+5. **Legacy fallback only** (Supabase Setup, Supabase Upload Tool, Supabase Maintenance)
 
 When adding a new guide, place it near related guides.
 
