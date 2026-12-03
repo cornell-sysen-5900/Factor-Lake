@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -22,6 +23,9 @@ HEAD_WORKERS = 16
 SCORES_CACHE_SECONDS = 60.0
 SCORES_VERSION = 1
 FIRST_SAVED_FIELD = "first-saved"
+# Saved analyses a container keeps after reading them. A saved analysis never changes (its
+# ID is a hash of its inputs), so this is a cache, not state: every container answers alike.
+ANALYSIS_CACHE_SIZE = 8
 
 
 class SavedAnalysisNotFoundError(ValueError):
@@ -62,6 +66,7 @@ class ReadOnlyS3Store:
         self.region = region or os.environ.get("AWS_DEFAULT_REGION", "us-east-1")
         self._client = client
         self._scored_cache: Optional[Tuple[float, Dict[str, Any]]] = None
+        self._analysis_cache: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 
     @property
     def configured(self) -> bool:
@@ -109,6 +114,32 @@ class ReadOnlyS3Store:
             "computed_at": meta.get("computed_at"),
             "summary": meta.get("summary"),
         }
+
+    def load_saved_record(self, raw_id: str) -> Dict[str, Any]:
+        """
+        A saved analysis as a completed run record ({'run_id', 'analysis_id', 'job', 'result',
+        'name', 'status'}), from this container's cache or from S3. Raises
+        SavedAnalysisNotFoundError. The caller gets its own dict, so changing it changes
+        nothing for the next reader.
+        """
+        analysis_id = self.normalize_id(raw_id)
+        cached = self._analysis_cache.get(analysis_id)
+        if cached is None:
+            loaded = self.load_saved_analysis(analysis_id)
+            cached = {
+                "run_id": loaded["id"],
+                "analysis_id": loaded["id"],
+                "job": loaded["job"],
+                "result": loaded["result"],
+                "name": loaded.get("summary") or f"Saved {loaded['id'][:8]}",
+                "status": "completed",
+            }
+            self._analysis_cache[analysis_id] = cached
+            while len(self._analysis_cache) > ANALYSIS_CACHE_SIZE:
+                self._analysis_cache.popitem(last=False)
+        else:
+            self._analysis_cache.move_to_end(analysis_id)
+        return dict(cached)
 
     def list_scored_analyses(self, refresh: bool = False) -> Dict[str, Any]:
         """

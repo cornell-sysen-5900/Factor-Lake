@@ -9,7 +9,6 @@ import html
 import math
 import os
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
@@ -19,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, compare, labels, login, scoreboard, svg_charts
+from fl_web import catalog, compare, labels, login, scoreboard, svg_charts, ui_state
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -27,7 +26,7 @@ from fl_web.run_store import (
     build_run_store,
 )
 from fl_web.runner import BacktestLambdaInvoker, RunCoordinator
-from fl_web.storage import ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
+from fl_web.storage import ANALYSIS_ID_RE, ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
 from fl_web.strategy_io import export_strategy_json, import_strategy_json
 from fl_web.validation import (
     ValidationError,
@@ -37,7 +36,6 @@ from fl_web.validation import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent
-MAX_SESSIONS = 256
 # The Data Viewer's own release gate, as in the Streamlit app (src/wrds_preview.py): sample
 # rows are shown only when this is "true" here AND the backtest Lambda's flag is on.
 PREVIEW_APPROVAL_ENV = "FACTOR_LAKE_WRDS_PREVIEW_APPROVED"
@@ -49,31 +47,19 @@ def preview_approved() -> bool:
     return os.environ.get(PREVIEW_APPROVAL_ENV, "").strip().lower() == "true"
 
 
-def _default_ui_state() -> Dict[str, Any]:
-    return {
-        "frequency": catalog.WRDS_DEFAULT_FREQUENCY,
-        "start_year": catalog.WRDS_FIRST_YEAR,
-        "end_year": catalog.WRDS_LAST_YEAR,
-        "initial_aum": 1000.0,
-        "use_market_cap_weight": False,
-        "use_rank_weight": False,
-        "factor_combination": "mixing",
-        "restrict_fossil_fuels": False,
-        "sector_filter_enabled": False,
-        "gics_level": "sector",
-        "gics_codes": [],
-        "hold_mode": "pct",  # "pct" | "count"
-        "top_pct": catalog.DEFAULT_TOP_PCT,
-        "top_n": catalog.DEFAULT_TOP_N,
-        "liquidity_limit": None,
-        "trading_cost_bps": 0,
-        "selected_factors": {},  # {label: 'top' | 'bottom'}
-        "next_run_name": "",
-        "next_run_note": "",
-        "saved_run_ids": [],  # newest first, max 5
-        "opened_saved": {},  # {analysis_id: saved_doc}
-        "compare_ids": ["", ""],
-    }
+class UserSession:
+    """
+    One request's view of the user's settings: the state read from the cookie (fl_web/ui_state.py)
+    and the cookie value it came from, so the response writes the cookie back only when a
+    handler changed the state. Nothing about a user is kept in the server's memory.
+    """
+
+    __slots__ = ("state", "sent", "secure")
+
+    def __init__(self, state: Dict[str, Any], sent: Optional[str], secure: bool):
+        self.state = state
+        self.sent = sent
+        self.secure = secure
 
 
 class StagePathMiddleware:
@@ -142,14 +128,13 @@ def create_app(
         background_launcher=background_launcher,
     )
 
-    sessions: Dict[str, Dict[str, Any]] = {}
+    state_key = ui_state.signing_key(gate)
 
     app.state.root_path = effective_root
     app.state.store = run_store
     app.state.invoker = lambda_invoker
     app.state.s3_store = readonly_s3
     app.state.coordinator = coordinator
-    app.state.sessions = sessions
     app.state.login_on = gate is not None
 
     def url(path: str) -> str:
@@ -175,18 +160,23 @@ def create_app(
         c = request.cookies.get("fl_skin")
         return c if c in ("modern", "terminal") else "terminal"
 
-    def get_session(request: Request) -> Tuple[str, Dict[str, Any]]:
-        sid = request.cookies.get("fl_sid")
-        if sid and sid in sessions:
-            return sid, sessions[sid]
-        new_sid = sid or uuid.uuid4().hex
-        if len(sessions) >= MAX_SESSIONS:
-            sessions.pop(next(iter(sessions)), None)
-        sessions[new_sid] = _default_ui_state()
-        return new_sid, sessions[new_sid]
+    def get_session(request: Request) -> Tuple[UserSession, Dict[str, Any]]:
+        """The user's settings, read from the state cookie (the defaults when it is absent or not valid)."""
+        sent = request.cookies.get(ui_state.COOKIE_NAME)
+        state = ui_state.decode(sent, state_key) or ui_state.default_state()
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        return UserSession(state, sent, https), state
 
-    def attach_cookies(response: Response, sid: str, skin: str) -> Response:
-        response.set_cookie("fl_sid", sid, httponly=True, samesite="lax")
+    def attach_cookies(response: Response, session: UserSession, skin: str) -> Response:
+        """
+        Writes the state cookie when the handler changed the state. A response to a request
+        that changed nothing (a status poll, a page view) leaves the cookie alone, so it
+        cannot overwrite a change another request made in the meantime.
+        """
+        value = ui_state.encode(session.state, state_key)
+        untouched_default = session.sent is None and session.state == ui_state.default_state()
+        if value != session.sent and not untouched_default:
+            response.set_cookie(ui_state.COOKIE_NAME, value, httponly=True, samesite="lax", secure=session.secure)
         response.set_cookie("fl_skin", skin, samesite="lax")
         return response
 
@@ -383,11 +373,15 @@ def create_app(
         }
 
     def resolve_saved_run(st: Dict[str, Any], run_id: str) -> Optional[Dict[str, Any]]:
+        """A completed run by its run ID (the run store), or a saved analysis by its analysis ID (S3)."""
+        if ANALYSIS_ID_RE.match(run_id or ""):
+            try:
+                return readonly_s3.load_saved_record(run_id)
+            except SavedAnalysisNotFoundError:
+                return None
         rec = coordinator.get_run(run_id)
         if rec is not None and rec.get("status") == "completed":
             return rec
-        if run_id in st["opened_saved"]:
-            return st["opened_saved"][run_id]
         return None
 
     def status_ctx(request: Request, rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -491,15 +485,7 @@ def create_app(
             rec = resolve_saved_run(st, raw_id.strip())
             if rec is None:
                 try:
-                    loaded = readonly_s3.load_saved_analysis(raw_id.strip())
-                    rec = {
-                        "run_id": loaded["id"],
-                        "job": loaded["job"],
-                        "result": loaded["result"],
-                        "name": loaded.get("summary") or loaded["id"][:8],
-                        "status": "completed",
-                    }
-                    st["opened_saved"][loaded["id"]] = rec
+                    rec = readonly_s3.load_saved_record(raw_id.strip())
                 except SavedAnalysisNotFoundError as exc:
                     errors.append(f"{raw_id}: {exc}")
                     continue
@@ -681,7 +667,7 @@ def create_app(
         if "top_n" in params:
             try:
                 v = int(params["top_n"][0])
-                if v >= 1:
+                if 1 <= v <= ui_state.MAX_TOP_N:
                     st["top_n"] = v
             except ValueError:
                 pass
@@ -791,15 +777,9 @@ def create_app(
     @app.post("/partials/clear", response_class=HTMLResponse)
     def clear_params(request: Request):
         sid, st = get_session(request)
-        kept_runs = list(st["saved_run_ids"])
-        kept_opened = dict(st["opened_saved"])
-        kept_compare = list(st["compare_ids"])
-        sessions[sid] = {
-            **_default_ui_state(),
-            "saved_run_ids": kept_runs,
-            "opened_saved": kept_opened,
-            "compare_ids": kept_compare,
-        }
+        kept = {"saved_run_ids": list(st["saved_run_ids"]), "compare_ids": list(st["compare_ids"])}
+        st.clear()
+        st.update({**ui_state.default_state(), **kept})
         resp = HTMLResponse('<div class="alert ok">Parameters cleared. Saved runs are kept.</div>')
         resp.headers["HX-Redirect"] = url("/")
         return attach_cookies(resp, sid, get_skin(request))
@@ -902,18 +882,10 @@ def create_app(
         params = await parse_form(request)
         raw_id = params.get("analysis_id", [""])[0]
         try:
-            loaded = readonly_s3.load_saved_analysis(raw_id)
-            st["opened_saved"][loaded["id"]] = {
-                "run_id": loaded["id"],
-                "analysis_id": loaded["id"],
-                "job": loaded["job"],
-                "result": loaded["result"],
-                "name": loaded.get("summary") or f"Saved {loaded['id'][:8]}",
-                "status": "completed",
-            }
-            register_saved_run(st, loaded["id"])
+            opened = readonly_s3.load_saved_record(raw_id)
+            register_saved_run(st, opened["run_id"])
             resp = HTMLResponse("")
-            resp.headers["HX-Redirect"] = url(f"/results?run_id={loaded['id']}")
+            resp.headers["HX-Redirect"] = url(f"/results?run_id={opened['run_id']}")
             return attach_cookies(resp, sid, get_skin(request))
         except SavedAnalysisNotFoundError as exc:
             err = HTMLResponse(f'<div class="alert err">{html.escape(str(exc))}</div>')

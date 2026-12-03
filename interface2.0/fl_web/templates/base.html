@@ -25,7 +25,9 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
 </head>
-<body>
+{# hx-sync: htmx sends one request at a time. The settings travel in a cookie, so a request
+   must see the cookie the one before it wrote (two quick clicks must not lose the first). #}
+<body hx-sync="this:queue all">
 <div class="status">
   <span>FACTOR-LAKE 2.0</span>
   <span>MODE: WRDS (LAMBDA)</span>

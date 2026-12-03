@@ -106,14 +106,16 @@ def test_health_at_the_root_reports_an_empty_root_path():
     assert '"root_path":""' in body.replace(" ", "")
 
 
-def test_the_session_cookie_set_at_the_root_comes_back_and_keeps_the_factors():
+def test_the_state_cookie_set_at_the_root_comes_back_and_keeps_the_factors():
     handler = Mangum(_app(), lifespan="off")
-    first = handler(_url_event("/"), None)
-    cookies = _cookies(first)
-    assert {"fl_sid", "fl_skin"} <= set(cookies)
+    cookies = _cookies(handler(_url_event("/"), None))
+    assert "fl_skin" in cookies and "fl_state" not in cookies        # nothing chosen yet: nothing to remember
 
     added = handler(_url_event("/partials/factors/add", "POST", cookies=cookies, **_form({"name": "ROE"})), None)
     assert added["statusCode"] == 200
+    (state_cookie,) = [c for c in added["cookies"] if c.startswith("fl_state=")]
+    assert "HttpOnly" in state_cookie and "Secure" in state_cookie and "SameSite=lax" in state_cookie
+    cookies.update(_cookies(added))
 
     page = handler(_url_event("/", cookies=cookies), None)["body"]
     assert "1 factor(s) selected" in handler(_url_event("/partials/runbar", cookies=cookies), None)["body"]
@@ -124,15 +126,18 @@ def test_a_run_submitted_through_the_function_url_redirects_to_results_at_the_ro
     store = InMemoryRunStore()
     handler = Mangum(_app(store=store), lifespan="off")
     cookies = _cookies(handler(_url_event("/"), None))
-    handler(_url_event("/partials/factors/add", "POST", cookies=cookies, **_form({"name": "ROE"})), None)
+    added = handler(_url_event("/partials/factors/add", "POST", cookies=cookies, **_form({"name": "ROE"})), None)
+    cookies.update(_cookies(added))
 
     submitted = handler(_url_event("/runs", "POST", cookies=cookies, **_form({"next_run_name": "Root run"})), None)
     assert submitted["statusCode"] == 202
+    cookies.update(_cookies(submitted))
     (run_id,) = store._records
     assert f'hx-get="/runs/{run_id}"' in submitted["body"] or "Open Results" in submitted["body"]
 
     poll = handler(_url_event(f"/runs/{run_id}", cookies=cookies), None)
     assert poll["headers"]["hx-redirect"] == f"/results?run_id={run_id}"
+    cookies.update(_cookies(poll))
     results = handler(_url_event("/results", query=f"run_id={run_id}", cookies=cookies), None)
     assert results["statusCode"] == 200 and "Root run" in results["body"]
 

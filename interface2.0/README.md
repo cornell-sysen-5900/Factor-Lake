@@ -129,6 +129,7 @@ interface2.0/
 │   ├── main.py                # FastAPI factory, routes, HTMX partials, url()
 │   ├── lambda_handler.py      # AWS Lambda entrypoint (worker + Mangum)
 │   ├── login.py               # Shared-password login (signed cookie)
+│   ├── ui_state.py            # The user's settings in a signed cookie (no server-side session)
 │   ├── selfcheck.py           # What the Lambda's role may do, for a deployer
 │   ├── static/theme.css       # Terminal & Modern skins via CSS variables
 │   └── templates/             # Jinja2 pages + partials/
@@ -283,7 +284,7 @@ See [docs/stress-test-report.md](docs/stress-test-report.md) for the mocked stre
 
 ## 9. Known Limitations & What Is Not Yet Verified
 
-- **Session state in Lambda:** UI builder state (selected factors, sidebar settings, active saved-run tabs) is kept in an in-memory session dict per Lambda container (`fl_sid` cookie). Completed run records persist in S3 for 24 hours, but a request answered by another container (or a cold start) shows the default form state. Strategy JSON export/import and saved S3 analysis IDs provide durable sharing.
+- **Settings are kept in the browser:** The sidebar settings, selected factors and the IDs of recent runs travel in one signed cookie (`fl_state`, see `fl_web/ui_state.py`), so every Lambda container shows the same page. Clearing the browser's cookies resets them. Strategy JSON export/import and saved S3 analysis IDs provide durable sharing.
 - **Not yet verified against live AWS:**
   - A live deploy by either path (the direct script or `cdk deploy`) and a smoke test of the function URL.
   - End-to-end invocation of the real Factor-Lake backtest Lambda and real S3 bucket reads (0 live Lambda calls were made per policy; all parity and lifecycle checks used mocks and direct comparisons against `src/wrds_jobs.py` and `app/streamlit_config.py`).

@@ -127,7 +127,4 @@ of 5) caps how many requests run at once, so it also caps what unwanted traffic 
 
 ## 7. Limits
 
-- **Settings can reset between requests.** Sidebar settings and selected factors live in the memory of one Lambda
-  container. When AWS answers from another container, the page shows the defaults again. Runs and results are
-  not affected.
 - **`--destroy` leaves the log group** `/aws/lambda/<function name>`, which AWS creates on the first request.

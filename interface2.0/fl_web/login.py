@@ -46,6 +46,10 @@ class LoginGate:
         self._key = hashlib.pbkdf2_hmac("sha256", self._password, KEY_SALT, iterations)
         self._clock = clock
 
+    def derive_key(self, purpose: bytes) -> bytes:
+        """A separate key for another signed cookie, tied to the same password."""
+        return hmac.new(self._key, purpose, hashlib.sha256).digest()
+
     def password_matches(self, given: str) -> bool:
         return hmac.compare_digest((given or "").encode("utf-8"), self._password)
 

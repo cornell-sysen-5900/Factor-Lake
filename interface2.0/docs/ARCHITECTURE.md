@@ -12,6 +12,7 @@
    - Legacy analyses remain **read-only** for opening and comparing older saved analysis IDs from S3. No new Legacy backtests are submitted.
 4. **One Lambda behind a function URL (Mangum) with a Self-Invoking Worker:**
    - The deployed app is one Lambda function with a public function URL, the S3 run store, and a role that can be an existing one. `infra/ui_lambda.py` describes it once for both deploy paths (`infra/cdk` and `infra/direct/deploy.py`); see `DEPLOY.md`. Pages are served at the root path; the app also works under an API Gateway stage (`ROOT_PATH`).
+   - No per-user state is kept in the function's memory: the sidebar settings, selected factors and recent run IDs travel in a signed cookie (`fl_web/ui_state.py`), so every container gives the same page.
    - A shared-password login (`fl_web/login.py`, signed cookie, on when `FACTOR_LAKE_APP_PASSWORD` is set) stands in front of every route except `/health`, the login page and the static files.
    - `POST /runs` validates inputs against strict allowlists, creates a run record in `RunStore`, async-invokes the same web Lambda (`InvocationType="Event"`) with a worker event payload `{"_worker": "run_backtest", "run_id": ..., "job": ...}`, and returns `run_id` immediately. When the role may not invoke the function itself, the run is done inside that request instead.
    - The worker branch in `fl_web.lambda_handler.handler` calls the **existing** backtest Lambda synchronously (`InvocationType="RequestResponse"`), marks the `RunStore` record `Running in AWS Lambda` when it starts and `Done` / `Failed` when the call returns (a run is `Queued` until then), and records exact errors.
@@ -120,6 +121,7 @@ interface2.0/
 │   ├── main.py                # FastAPI app (root_path aware), routes, HTMX fragments
 │   ├── lambda_handler.py      # AWS Lambda entrypoint (worker dispatch + Mangum)
 │   ├── login.py               # Shared-password login (signed cookie)
+│   ├── ui_state.py            # The user's settings in a signed cookie (no server-side session)
 │   ├── selfcheck.py           # What the Lambda's role may do, for a deployer
 │   ├── static/
 │   │   ├── theme.css          # Terminal (default) & Modern skins via CSS variables
