@@ -1,5 +1,7 @@
 # Supabase Credentials Setup Workflow
 
+> **Legacy fallback only.** Factor-Lake runs on WRDS data in AWS S3 with backtests in AWS Lambda ([Architecture](ARCHITECTURE.md)). This page applies only to the Supabase fallback kept in the code; a new setup does not need it.
+
 Use this guide to get the Streamlit app connected to the Supabase project on your local machine.
 
 ## 1. Open the project links
@@ -113,3 +115,15 @@ Use this section when you need to remember how the setup is wired.
 - [Supabase Dashboard](https://supabase.com/dashboard)
 - [Supabase Documentation](https://supabase.com/docs)
 - [Python-dotenv Documentation](https://github.com/theskumar/python-dotenv)
+
+## 14. Archive the Supabase tables
+
+`scripts/archive_supabase_tables.py` discovers, downloads and archives all of the Supabase tables to Parquet. It stores the large `.parquet` files in a GitHub Release, so they stay out of the repository history.
+
+1. Copy `.env.example` to `.env` and fill in `SUPABASE_URL` and `SUPABASE_KEY` (the `service_role` secret, which bypasses RLS and can fetch the schema).
+2. Install the GitHub CLI (`gh`) and sign in (`gh auth login`).
+3. Run the archiver:
+
+    ```pwsh
+    python scripts/archive_supabase_tables.py
+    ```

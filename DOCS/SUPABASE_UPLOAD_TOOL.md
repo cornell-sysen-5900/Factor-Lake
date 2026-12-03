@@ -1,5 +1,7 @@
 # Supabase Upload Tool Workflow
 
+> **Legacy fallback only.** Factor-Lake runs on WRDS data in AWS S3 with backtests in AWS Lambda ([Architecture](ARCHITECTURE.md)). This page applies only to the Supabase fallback kept in the code; a new setup does not need it.
+
 Use this guide when you need to create Supabase table(s) and upload local files with the wrapper script at `tools/run_data_upload_supabase.sh`.
 
 ## 1. Know what this tool does

@@ -79,6 +79,9 @@ git push origin <new-branch>
 4. Describe what changed and how you tested it.
 
 ### Diagram System Breakdown
+
+The deployment diagram shows today's setup: WRDS data in AWS S3 and backtests in AWS Lambda. The use case and class diagrams were drawn before that move; where they show Supabase, it is now only the Legacy fallback. [Architecture](ARCHITECTURE.md) has the full picture.
+
 <details markdown="1">
 <summary>Portfolio Use Case Diagram</summary>
 
@@ -100,8 +103,20 @@ git push origin <new-branch>
 <details markdown="1">
 <summary>Deployment Diagram</summary>
 
-  ![Deployment Diagram](./GoogleColabDiagrams/DeploymentDiagram.png)
-  <sub><i>This deployment diagram reflects the present Streamlit-oriented setup. It shows the browser client, the Streamlit runtime, the Supabase cloud database, local benchmark and metrics modules, and the GitHub-backed code and documentation workflow instead of the older Google Colab and Google Drive path.</i></sub>
+```mermaid
+flowchart TB
+    user([User]) -- "1. opens the app" --> ui["Browser<br/>Streamlit UI"]
+    ui -- "2. inputs" --> app["Streamlit Community Cloud<br/>app/streamlit_app.py"]
+    app -- "3. backtest job" --> lambda["AWS Lambda<br/>aws_lambda/ handler, src/ engines"]
+    lambda -- "4. reads the WRDS data,<br/>saves the result" --> s3[("AWS S3<br/>factor-lake-data/")]
+    app -- "5. opens saved analyses" --> s3
+    dev([Developer]) -- "6. branches and pull requests" --> gh["GitHub<br/>repo and Actions"]
+    gh -. "7. a merge to main redeploys" .-> app
+    gh -. "8. Deploy Backtest Lambda" .-> lambda
+    gh -. "9. publishes" .-> docs["Docs site<br/>GitHub Pages"]
+```
+
+<sub><i>This deployment diagram shows the present setup. The browser talks to the Streamlit app on Streamlit Community Cloud. The app holds no market data: it sends each backtest's inputs to AWS Lambda, which reads the WRDS data in AWS S3 and saves the result there, and it opens saved analyses straight from S3. A merge to main on GitHub redeploys the app, and GitHub Actions redeploys the Lambda and publishes the docs.</i></sub>
 
 </details>
 

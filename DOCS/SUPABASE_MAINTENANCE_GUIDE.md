@@ -1,5 +1,7 @@
 # Supabase Maintenance Workflow
 
+> **Legacy fallback only.** Factor-Lake runs on WRDS data in AWS S3 with backtests in AWS Lambda ([Architecture](ARCHITECTURE.md)). This page applies only to the Supabase fallback kept in the code; a new setup does not need it.
+
 Use this guide when you need to add, clean, change, verify, or troubleshoot data in the [Factor Lake Supabase Project](https://supabase.com/dashboard/project/ozusfgnnzanaxpcfidbm).
 
 ## 1. Know the moving parts

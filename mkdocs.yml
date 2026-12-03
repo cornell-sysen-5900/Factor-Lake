@@ -50,11 +50,17 @@ plugins:
 
 markdown_extensions:
   - md_in_html
+  - pymdownx.superfences:               # Renders ```mermaid blocks as diagrams (ARCHITECTURE.md)
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
 
 nav:
   - Home: index.md
   - Guides:
     - Factor Lake User Guide: FACTOR_LAKE_USER_GUIDE.md
+    - Architecture: ARCHITECTURE.md
     - WRDS Data Preview: WRDS_DATA_PREVIEW.md
     - Strategy Settings and Run Names: STRATEGY_SETTINGS.md
     - Developer Onboarding: DEV_ONBOARDING.md
