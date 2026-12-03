@@ -70,7 +70,6 @@ nav:
   - Using the app:
     - Factor Lake User Guide: FACTOR_LAKE_USER_GUIDE.md
     - Strategy Settings and Run Names: STRATEGY_SETTINGS.md
-    - WRDS Data Preview: WRDS_DATA_PREVIEW.md
     - WRDS Factor Review: WRDS_FACTOR_REVIEW.md
   - Developers:
     - Developer Onboarding: DEV_ONBOARDING.md
@@ -84,6 +83,7 @@ nav:
     - Streamlit Admin Guide: STREAMLIT_ADMIN_GUIDE.md
     - AWS S3 Data Source: AWS_S3_DATA.md
     - Backtests in AWS Lambda: AWS_LAMBDA_BACKTESTS.md
+    - WRDS Data Preview: WRDS_DATA_PREVIEW_ADMIN.md
   - Data:
     - WRDS Data Update Guide: DATA_UPDATE_GUIDE.md   # These three are copied from pipeline/ at build time
     - Data Dictionary: DATA_DICTIONARY.md

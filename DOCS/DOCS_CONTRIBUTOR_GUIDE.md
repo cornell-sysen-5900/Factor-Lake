@@ -219,9 +219,9 @@ The menu has six sections, one for each kind of reader:
 
 | Section | For | Pages |
 |---|---|---|
-| **Using the app** | Students and portfolio managers | Factor Lake User Guide, Strategy Settings and Run Names, WRDS Data Preview, WRDS Factor Review |
+| **Using the app** | Students and portfolio managers | Factor Lake User Guide, Strategy Settings and Run Names, WRDS Factor Review |
 | **Developers** | People who change the code or the docs | Developer Onboarding, Contributing, Documentation Contributor, Streamlit Styling, Security Scanning, API Reference |
-| **Operations** | Admins who deploy and run the app and AWS | Deployment, Streamlit Admin Guide, AWS S3 Data Source, Backtests in AWS Lambda |
+| **Operations** | Admins who deploy and run the app and AWS | Deployment, Streamlit Admin Guide, AWS S3 Data Source, Backtests in AWS Lambda, WRDS Data Preview |
 | **Data** | People who update or read the WRDS data | WRDS Data Update Guide, Data Dictionary, WRDS Pulls, GICS Mapping |
 | **Design** | Anyone who wants to know how it fits together | Architecture, WRDS Mode Design |
 | **Archive (Legacy)** | Reference for what is no longer in use | Supabase (Legacy) |

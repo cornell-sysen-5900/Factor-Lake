@@ -110,7 +110,7 @@ uv run python scripts/deploy_backtest_lambda.py --role-arn "<LAMBDA_ROLE_ARN>" \
     --function-name "<LAMBDA_FUNCTION_NAME>" --leave-lifecycle-rules --preview-approved
 ```
 
-The full release steps are in [WRDS Data Preview](WRDS_DATA_PREVIEW.md#preparation-and-release).
+The full release steps are in [WRDS Data Preview](WRDS_DATA_PREVIEW_ADMIN.md#turn-it-on).
 
 ### The 1-year results clean-up
 

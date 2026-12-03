@@ -254,12 +254,16 @@ saved settings to score; the scoreboard leaves them out and says how many.
 
 ## 8. Preview the data
 
-When the team enables sample display, open **Data Viewer** and filter by Sector, Industry group, Industry or
-Sub-industry. Click **Load preview** for up to 10 matching rows, each a different company (its most recent
-row). The preview shows fields in their own units, is not a portfolio, and has no download.
+The **Data Viewer** tab shows a small sample of the WRDS data, so you can see the fields behind the factors.
 
-These filters are separate from the Analysis sidebar. Until the preview is enabled, the viewer says sample
-rows are not available yet. See [preview behavior and release process](WRDS_DATA_PREVIEW.md).
+1. Filter by Sector, Industry group, Industry or Sub-industry. These filters are separate from the Analysis
+   sidebar.
+2. Click **Load preview**. The table shows up to 10 companies that match, each with its most recent row.
+3. **Clear preview**, a new filter or leaving the tab removes the rows.
+
+Values are in the data's own units (ROA is a ratio, for example). The rows are examples, not a portfolio, and
+there is no download. If the viewer says sample rows are not available, the preview is turned off: ask the
+app's admin.
 
 ## 9. Data notes and limits
 
