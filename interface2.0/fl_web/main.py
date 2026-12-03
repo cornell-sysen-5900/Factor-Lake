@@ -116,6 +116,13 @@ def create_app(
 
     templates.env.globals["url"] = url
 
+    def num(value: Any) -> str:
+        """A number as an input's value: 1000 for 1000.0, 12.5 for 12.5 (never 1e+06)."""
+        number = float(value)
+        return str(int(number)) if number.is_integer() else repr(number)
+
+    templates.env.filters["num"] = num
+
     def get_skin(request: Request) -> str:
         q = request.query_params.get("skin")
         if q in ("modern", "terminal"):

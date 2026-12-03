@@ -7,10 +7,13 @@
   <div class="hint" style="margin-top:2px">Lambda not configured (set <code>FACTOR_LAKE_BACKTEST_LAMBDA</code>).</div>
   {% endif %}
 
+  {# novalidate: htmx skips a form that fails HTML validation, which silently dropped every
+     setting. The server checks each value, and the redrawn sidebar shows what it kept. #}
   <form hx-post="{{ url('/partials/sidebar') }}"
         hx-target="#sidebar-panel"
         hx-swap="outerHTML"
-        hx-trigger="change delay:120ms">
+        hx-trigger="change delay:120ms"
+        novalidate>
     <input type="hidden" name="has_sidebar" value="1">
 
     <hr class="side-div">
@@ -44,10 +47,10 @@
     </label>
     {% if st.hold_mode == 'count' %}
     <label class="hint" for="top_n">Stocks to hold (N)</label>
-    <input type="number" id="top_n" name="top_n" min="1" max="2000" value="{{ st.top_n }}">
+    <input type="number" id="top_n" name="top_n" min="1" value="{{ st.top_n }}">
     {% else %}
     <label class="hint" for="top_pct">Top % (100 = whole filter)</label>
-    <input type="number" id="top_pct" name="top_pct" min="1" max="100" step="1" value="{{ st.top_pct | int }}">
+    <input type="number" id="top_pct" name="top_pct" min="1" max="100" step="any" value="{{ st.top_pct | num }}">
     {% endif %}
 
     <hr class="side-div">
@@ -73,7 +76,7 @@
     <hr class="side-div">
     <h2>Trading Costs</h2>
     <label class="hint" for="trading_cost_bps">bps per trade (0–{{ max_bps }})</label>
-    <input type="number" id="trading_cost_bps" name="trading_cost_bps" min="0" max="{{ max_bps }}" step="5" value="{{ st.trading_cost_bps }}">
+    <input type="number" id="trading_cost_bps" name="trading_cost_bps" min="0" max="{{ max_bps }}" value="{{ st.trading_cost_bps }}">
 
     <hr class="side-div">
     <h2>ESG &amp; GICS Filters</h2>
@@ -119,6 +122,6 @@
     <hr class="side-div">
     <h2>Initial Investment</h2>
     <label class="hint" for="initial_aum">Initial AUM ($)</label>
-    <input type="number" id="initial_aum" name="initial_aum" min="1" max="1000000000" step="100" value="{{ st.initial_aum | int }}">
+    <input type="number" id="initial_aum" name="initial_aum" min="1" max="1000000000" step="any" value="{{ st.initial_aum | num }}">
   </form>
 </aside>
