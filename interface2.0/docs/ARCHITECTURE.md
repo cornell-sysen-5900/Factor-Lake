@@ -21,7 +21,6 @@
      - `InMemoryRunStore` (`memory`) for local `uvicorn` development (background thread worker).
      - `S3RunStore` (`s3`) for AWS: one JSON object per run under `<prefix>/interface2-runs/`, deleted after 24 hours.
      - `DynamoDBRunStore` (`dynamodb`), kept for accounts that prefer a table; neither deploy path creates one.
-   - **Fallback mode (`RUN_MODE=event_s3_poll`):** If DynamoDB or Lambda self-invocation is restricted in a target AWS account, `POST /runs` can invoke the existing backtest Lambda directly with `InvocationType="Event"` and poll S3 `backtest-results/<hash>.json` (weaker error reporting, documented in `README.md`).
 5. **No chart library:** All Results visualizations (growth of $1 against selectable benchmark, drawdown, yearly returns heatmap, top vs. bottom cohorts) are rendered as pure server-side SVG in `fl_web/svg_charts.py`.
 
 ---
@@ -114,7 +113,7 @@ interface2.0/
 │   ├── catalog.py             # WRDS 40-factor + GICS + preset allowlists (drift-tested)
 │   ├── validation.py          # Allowlist validation + Streamlit-parity WRDS job builder
 │   ├── run_store.py           # RunStore interface: InMemoryRunStore, S3RunStore (expiry), DynamoDBRunStore
-│   ├── runner.py              # Self-invoking worker + local thread worker + S3-poll fallback
+│   ├── runner.py              # Self-invoking worker + local thread worker
 │   ├── storage.py             # Read-only S3 reader (saved analyses, scoreboard, holdings)
 │   ├── strategy_io.py         # Strategy JSON export & import (schema_version=1 parity)
 │   ├── svg_charts.py          # Pure Python server-side SVG charts (no JS chart library)

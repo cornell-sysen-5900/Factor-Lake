@@ -9,7 +9,6 @@ Supports:
    When the function's role may not invoke the function itself (an existing role the
    deploy cannot change), the run is done inside the POST /runs request instead.
 2. Local dev background thread (Uvicorn + InMemoryRunStore).
-3. Fallback `event_s3_poll` mode when DynamoDB or self-invocation is unavailable.
 """
 
 import json
@@ -173,7 +172,6 @@ class RunCoordinator:
         invoker: BacktestLambdaInvoker,
         self_lambda_name: Optional[str] = None,
         worker_timeout_seconds: float = DEFAULT_WORKER_TIMEOUT_SECONDS,
-        run_mode: Optional[str] = None,
         background_launcher: Optional[Callable[[Callable[[], None]], None]] = None,
     ):
         self.store = store
@@ -184,7 +182,6 @@ class RunCoordinator:
             else os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "").strip()
         )
         self.worker_timeout_seconds = worker_timeout_seconds
-        self.run_mode = (run_mode or os.environ.get("RUN_MODE", "worker")).strip().lower()
         self._background_launcher = background_launcher or _default_thread_launcher
 
     def submit_run(
@@ -210,12 +207,7 @@ class RunCoordinator:
         }
         self.store.create(run_id, record)
 
-        if self.run_mode == "event_s3_poll" and self.invoker.function_name:
-            # The backtest Lambda itself was started (asynchronously)
-            self.invoker.invoke_event(self.invoker.function_name, job)
-            self.store.update(run_id, {"status": "running", "stage": STAGE_RUNNING,
-                                       "stage_index": RUN_STAGES.index(STAGE_RUNNING), "mode": "event_s3_poll"})
-        elif self.self_lambda_name:
+        if self.self_lambda_name:
             try:
                 self.invoker.invoke_event(
                     self.self_lambda_name,

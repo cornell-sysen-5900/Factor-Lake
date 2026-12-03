@@ -191,7 +191,6 @@ def test_self_invoking_worker_payload_and_lambda_handler_dispatch():
         store=store,
         invoker=invoker,
         self_lambda_name="fl-interface2-web",
-        run_mode="worker",
     )
 
     job = {
@@ -219,21 +218,3 @@ def test_self_invoking_worker_payload_and_lambda_handler_dispatch():
         assert store.get(run_id)["status"] == "completed"
     finally:
         lambda_handler.app.state.coordinator = old_coord
-
-
-def test_event_s3_poll_fallback_mode():
-    invoker = FakeBacktestInvoker()
-    store = InMemoryRunStore()
-    coord = RunCoordinator(
-        store=store,
-        invoker=invoker,
-        self_lambda_name="fl-interface2-web",
-        run_mode="event_s3_poll",
-    )
-    job = {"data_mode": "wrds", "kind": "backtest", "initial_aum": 1000.0}
-    run_id = coord.submit_run(job)
-    assert len(invoker.event_calls) == 1
-    fn_name, payload = invoker.event_calls[0]
-    assert fn_name == "mock-backtest-lambda"
-    assert payload == job
-    assert store.get(run_id)["mode"] == "event_s3_poll"
