@@ -29,6 +29,17 @@ this folder** (`DEFAULT_WRDS_DIR` in `src/wrds_data.py`); Legacy reads its own f
 | `security_master.parquet` | ids, names and GICS classification of every stock |
 | `column_stats.parquet` | statistics of every column of the other files |
 
+Two files are added to the folder after the upload, each by its own script, built from the folder's
+`prices_daily/` and read by the backtest Lambda only for the runs that need it:
+
+| key under wrds_2026_11/ | contents | built by | read for |
+|---|---|---|---|
+| `dollar_volume_monthly.parquet` | each stock's average daily dollar volume over its last 63 trading days, at each month end | `scripts/build_dollar_volume.py` | the liquidity limit |
+| `returns_daily.parquet` | every stock's daily return (delisting returns included) from 2001-06 | `scripts/build_daily_returns.py` | volatility targeting |
+
+Both scripts are dry runs unless `--upload`, and never replace a file that exists. See
+[Backtests in AWS Lambda, section 13](AWS_LAMBDA_BACKTESTS.md#13-volatility-targeting).
+
 New in this version:
 - **Membership from 2002.** `membership_source` says where a stock's membership comes from: `client_list` (the
   annual Russell 2000 lists on each 9/30, used before 2008-02; each list counts from the June reconstitution until the
@@ -102,7 +113,8 @@ uv run python scripts/publish_data_to_s3.py --universe new_data.xlsx --delisting
 
 ## 4. Publish the daily stock data
 
-The daily CRSP prices for the Russell 2000 universe (`russell2000_cleaned.csv`, about 7.5 million rows) are published separately with `scripts/publish_daily_data_to_s3.py`. The app does not use them yet.
+The daily CRSP prices for the Russell 2000 universe (`russell2000_cleaned.csv`, about 7.5 million rows) are published separately with `scripts/publish_daily_data_to_s3.py`. The app does not use them: volatility
+targeting reads the WRDS folder's own daily returns (`returns_daily.parquet`, above).
 
 1. Put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (a key that can write to the bucket) in `.env`.
 2. Check the file first. This cleans it and writes the Parquet files locally without uploading:

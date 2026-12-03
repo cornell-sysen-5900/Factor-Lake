@@ -6,8 +6,8 @@ source for new analyses.** Older Legacy analyses remain available by ID or share
 ## 1. Configure an analysis
 
 Choose the period, initial AUM, weighting and factor-combination method in the sidebar. Set the rebalancing
-frequency, holdings percentage or count, GICS filters, fossil-fuel restriction, trading costs and optional
-liquidity limit. Add factors and review their Higher/Lower directions and tooltip explanations.
+frequency, holdings percentage or count, GICS filters, fossil-fuel restriction, trading costs, an optional
+liquidity limit and optional volatility targeting. Add factors and review their Higher/Lower directions and tooltip explanations.
 Holding 100% of the filtered universe needs no factor. Other holdings rules require a factor.
 
 ## 2. Check the calculation preview
@@ -127,6 +127,38 @@ The limit depends on the money invested: at the default $1,000 nothing is capped
 The run's **Liquidity Limit** caption, the **Liquidity Limit** row in Compare and the calculation preview show the limit, and exported settings files keep it. A run with a limit also shows, under Performance Summary, the average cash share, the most cash at one rebalance (with its date) and the average number of positions capped, and **Positions capped at each rebalance** lists every date with its capped positions, stocks without volume data and cash share. Its holdings table adds **Avg Daily $ Volume** and **% of Daily Volume**.
 
 The dollar volume is computed from the daily prices already in the WRDS folder and saved next to them as one small file, so no new data pull is needed. It is loaded the first time a run with a limit needs it, and runs with No limit never load it.
+
+### Target a volatility
+
+Under **Volatility Targeting** in the sidebar (WRDS only), tick **Target a volatility** to scale the whole portfolio up or down so its expected volatility matches a target. The strategy still picks the same stocks with the same weights; only how much of the money is in them changes.
+
+At each rebalance:
+
+1. The new portfolio's volatility is estimated from its stocks' daily returns over the last **Estimation window** trading days up to the rebalance date. **Sample** weighs every day the same; **EWMA** weighs recent days more (RiskMetrics, decay 0.94). A stock without a return on a day is assumed to move like the rest of the portfolio that day; missing returns are never counted as 0%.
+2. The exposure is **Target volatility / estimated volatility**, at most the **Leverage cap**. An exposure of 0.6x puts 60% of the money in the stocks; 1.5x borrows another 50%.
+3. The rest is cash earning the risk-free rate, or above 1.0x a loan costing the risk-free rate plus the **Borrowing spread**. The exposure is held until the next rebalance; trading costs are charged on the scaled portfolio's trades.
+
+The settings and their defaults: target 15% a year (5-40%), window 63 trading days (21, 63, 100, 126 or 252), leverage cap 2.0x (1.0x never borrows and only cuts risk; 2.0x is the usual margin limit), borrowing spread 50 bps a year, Sample. With too little data for an estimate (fewer than 20 usable days), the exposure is 1.0x and the rebalance is listed.
+
+**Rebalancing frequency matters.** The exposure changes only at rebalances. A volatility estimate is good for a few weeks, so a monthly run tracks the target closely, while a quarterly or semi-annual run keeps one exposure for 3 or 6 months and can be caught by a sudden crash (March 2020). On the WRDS data, ROE (higher is better), top 10%, 2002-2026, 15% target:
+
+| Rebalancing | Realized volatility | Without targeting | CAGR | Without targeting | Max drawdown | Without targeting |
+|---|---|---|---|---|---|---|
+| Monthly | 16.5% | 24.2% | 8.3% | 12.0% | -48.9% | -54.1% |
+| Quarterly | 18.4% | 24.0% | 6.1% | 11.0% | -58.1% | -50.7% |
+
+Targeting cuts volatility, but holding less in stocks also gives up return, and with quarterly rebalancing it missed rebounds and had a deeper drawdown.
+
+A run with volatility targeting has a **Volatility Target** caption, and under Performance Summary:
+
+- tiles: realized volatility over the whole run (from daily returns) against the target and without targeting, the average exposure (with its range in the tooltip), the rebalances at the cap and the borrowing cost paid above the risk-free rate;
+- a table of CAGR, volatility, Sharpe, max drawdown and final value, with and without targeting (the same strategy, always fully invested);
+- a chart: above, the target, the realized volatility of the last 3 months with and without targeting, and the estimate at each rebalance; below, the exposure, held from each rebalance to the next, with the cap;
+- **Realized volatility by year** and **Exposure at each rebalance**.
+
+The holdings table adds **Exposure**: **Weight %** is still each stock's share of the stocks, and **Dollar Value** and **Contribution %** are those of the scaled portfolio. Compare has a **Volatility Target** row, the calculation preview shows the formula and step, and exported settings files keep the settings.
+
+Not yet combined with a liquidity limit: while one is set, the other is disabled. Cohort comparisons and ranked lists are not scaled. The daily returns are one file in the WRDS folder, built from its daily prices, and only runs with volatility targeting load it.
 
 ### Read WRDS results
 
