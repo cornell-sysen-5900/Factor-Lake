@@ -23,6 +23,7 @@ from src.trading_costs import has_trading_costs, job_trading_cost
 from src.wrds_gics import describe_gics_filter
 from src.wrds_jobs import describe_hold, describe_weighting
 from src.wrds_liquidity import describe_liquidity_limit
+from src.wrds_vol_target import describe_vol_target
 
 MIN_COMPARED, MAX_COMPARED = 2, 4
 NA = 'n/a'
@@ -195,6 +196,11 @@ def _liquidity(a: Dict[str, Any]) -> str:
     return describe_liquidity_limit(a['job'].get('liquidity_limit')) if a['mode'] == 'wrds' else NA
 
 
+def _vol_target(a: Dict[str, Any]) -> str:
+    """A WRDS job's volatility target (Off without one); Legacy has no volatility targeting."""
+    return describe_vol_target(a['job'].get('vol_target')) if a['mode'] == 'wrds' else NA
+
+
 def _benchmark(a: Dict[str, Any]) -> str:
     return short_benchmark(a['result'], 'benchmark') if a['mode'] == 'wrds' else LEGACY_BENCHMARK
 
@@ -254,6 +260,7 @@ ROWS: Tuple[Row, ...] = (
     Row('Settings', 'Benchmark', _benchmark),
     Row('Settings', 'Trading Cost', lambda a: f"{job_trading_cost(a['job']):g} bps"),
     Row('Settings', 'Liquidity Limit', _liquidity),
+    Row('Settings', 'Volatility Target', _vol_target),
     Row('Performance', 'Final Portfolio Value', final_value, lambda v: f"${v:,.2f}", 'higher', 2,
         in_dollars=True),
     Row('Performance', 'Total Return', total_return, _pct, 'higher'),

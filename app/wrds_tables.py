@@ -26,6 +26,8 @@ BENCHMARKS = [('benchmark', 'benchmark_returns', ''), ('value', 'value_benchmark
 # Headers of a stock's average daily dollar volume at the rebalance date and its position as a
 # share of it (runs with a liquidity limit)
 VOLUME_HEADER, VOLUME_SHARE_HEADER = 'Avg Daily $ Volume', '% of Daily Volume'
+# Holdings of runs with volatility targeting: the rebalance's exposure (share of the value in stocks)
+EXPOSURE_HEADER = 'Exposure'
 # Legacy's tables list the benchmark, then growth, then value
 TABLE_ORDER = ('benchmark', 'growth', 'value')
 # The holdings' four GICS name columns (src/wrds_engine.HOLDINGS_GICS_COLUMNS) and their headers
@@ -120,7 +122,9 @@ def holdings_display_table(holdings: pd.DataFrame, factors: List[str], labels: D
     the holdings have them (holdings saved before them do not). After Dollar Value come
     the stock's average daily dollar volume and the position as a percent of it, for runs
     with a liquidity limit. Rank weighted runs have Weight Rank (the rank the weight came
-    from, app/rank_weight_ui.py) before Weight %.
+    from, app/rank_weight_ui.py) before Weight %. Runs with volatility targeting have Exposure
+    after Weight %: Weight % is the stock's share of the stocks, and Dollar Value and
+    Contribution % are those of the scaled portfolio (exposure x weight).
     """
     table = pd.DataFrame({'Rank': holdings['rank'].astype(int), 'Ticker': holdings['ticker'].astype(str),
                           'Name': holdings['name'].astype(str), 'Sector': holdings['sector'].astype(str)})
@@ -135,6 +139,8 @@ def holdings_display_table(holdings: pd.DataFrame, factors: List[str], labels: D
     if 'weight_rank' in holdings.columns:     # rank weighted runs
         table[WEIGHT_RANK_HEADER] = holdings['weight_rank'].astype(int).to_numpy()
     table['Weight %'] = holdings['weight'] * 100.0
+    if 'exposure' in holdings.columns:        # volatility targeting: the share of the value in stocks
+        table[EXPOSURE_HEADER] = pd.to_numeric(holdings['exposure']).to_numpy()
     for column, header in sleeve_weight_headers(factors, labels).items():   # rank weighted Mixing runs
         if column in holdings.columns:
             table[header] = pd.to_numeric(holdings[column]).to_numpy() * 100.0
@@ -182,7 +188,7 @@ def table_number_formats(table: pd.DataFrame, factors: List[str], labels: Dict[s
     headers = [factor_header(f, labels.get(f, f)) for f in factors]
     formats = holdings_number_formats(headers, traded='Traded %' in table.columns)
     formats.update({'PERMNO': '%d', 'Months Without Return': '%d', 'Price': 'dollar',
-                    VOLUME_HEADER: 'dollar', VOLUME_SHARE_HEADER: '%.2f'})
+                    VOLUME_HEADER: 'dollar', VOLUME_SHARE_HEADER: '%.2f', EXPOSURE_HEADER: '%.2fx'})
     formats.update({c: '%.4f' for c in table.columns if c.endswith(' Z-Score')})
     formats.update({c: '%d' for c in table.columns if c.startswith('Rank by ')})
     formats.update({c: '%.2f' for c in sleeve_weight_headers(factors, labels).values() if c in table.columns})
