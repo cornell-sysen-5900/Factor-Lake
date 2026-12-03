@@ -318,10 +318,14 @@ def choose_password(environ: Mapping[str, str], existing: Optional[Dict[str, Any
 # ---- Checks after a deploy -----------------------------------------------------------
 
 
-def selfcheck(lam: Any, function_name: str, log: Callable[[str], None] = print) -> bool:
-    """Asks the deployed function what its role may do (fl_web/selfcheck.py) and prints it."""
+def selfcheck(lam: Any, function_name: str, log: Callable[[str], None] = print, analysis_id: str = "") -> bool:
+    """
+    Asks the deployed function what its role may do (fl_web/selfcheck.py) and prints it.
+    `analysis_id` names a saved analysis for the function to try to read.
+    """
+    event = {"_selfcheck": "run", **({"analysis_id": analysis_id} if analysis_id else {})}
     response = lam.invoke(FunctionName=function_name, InvocationType="RequestResponse",
-                          Payload=json.dumps({"_selfcheck": "run"}).encode("utf-8"))
+                          Payload=json.dumps(event).encode("utf-8"))
     raw = response["Payload"].read() if hasattr(response["Payload"], "read") else response["Payload"]
     report = json.loads(raw or b"{}")
     if response.get("FunctionError") or "checks" not in report:
@@ -381,6 +385,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                              f"this option the login is on when {ui_lambda.PASSWORD_ENV} is set in your shell "
                              "or the function already has a password, and off otherwise")
     parser.add_argument("--no-check", action="store_true", help="Skip the checks after the deploy")
+    parser.add_argument("--analysis-id", default="",
+                        help="A saved analysis ID for the role check to try to read (it needs one when the "
+                             "role may not list the saved analyses)")
     parser.add_argument("--dry-run", action="store_true", help="Say what a deploy would do, and change nothing")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--destroy", action="store_true", help="Remove the function, its URL and permissions")
@@ -429,7 +436,7 @@ def run(
         destroy(lam, name, log)
         return 0
     if args.check:
-        return 0 if selfcheck(lam, name, log) else 1
+        return 0 if selfcheck(lam, name, log, args.analysis_id) else 1
 
     _need(args, "role_arn", "backtest_lambda", "bucket")
     if name == args.backtest_lambda:
@@ -459,7 +466,7 @@ def run(
 
     ok = True
     if not args.no_check:
-        ok = selfcheck(lam, name, log)
+        ok = selfcheck(lam, name, log, args.analysis_id)
         try:
             answer = health(result["url"])
             log(f"The URL answers: {answer.get('app')} (run store: {answer.get('run_store')}, "

@@ -217,11 +217,11 @@ class _PingInvoker(FakeBacktestInvoker):
         super().invoke_event(function_name, payload)
 
 
-def _selfcheck(s3, invoker, bucket="test-bucket"):
+def _selfcheck(s3, invoker, bucket="test-bucket", analysis_id=""):
     app = create_app(root_path="", store=S3RunStore(bucket="test-bucket", client=s3), invoker=invoker,
                      s3_store=ReadOnlyS3Store(bucket=bucket, client=s3), self_lambda_name="ui-function",
                      background_launcher=lambda fn: fn())
-    report = run_selfcheck(app)
+    report = run_selfcheck(app, analysis_id)
     return report, {c["name"]: c for c in report["checks"]}
 
 
@@ -256,6 +256,40 @@ def test_selfcheck_fails_when_the_role_cannot_invoke_the_backtest_lambda_or_writ
     report, checks = _selfcheck(s3, _PingInvoker())
     assert report["ok"] is False and "AccessDenied" in checks["run records: write"]["detail"]
     assert "run records: read" not in checks
+
+
+def test_selfcheck_opens_one_saved_analysis_the_newest_listed_or_the_one_named():
+    saved_id, other_id = "a" * 64, "b" * 64
+    s3 = FakeS3()
+    for analysis_id in (saved_id, other_id):
+        s3.put_object(Bucket="test-bucket", Key=f"factor-lake-data/backtest-results/{analysis_id}.json", Body=b"{}")
+    before = s3.keys("test-bucket")
+
+    report, checks = _selfcheck(s3, _PingInvoker())
+    assert checks["saved analyses: read"]["ok"] is True and not checks["saved analyses: read"]["required"]
+    assert s3.keys("test-bucket") == before
+
+    # A role that may not list: nothing to open unless the deployer names an analysis
+    s3.can_list = False
+    report, checks = _selfcheck(s3, _PingInvoker())
+    assert checks["saved analyses: list"]["ok"] is False and "saved analyses: read" not in checks
+    report, checks = _selfcheck(s3, _PingInvoker(), analysis_id=other_id)
+    assert checks["saved analyses: read"]["ok"] is True
+    assert s3.calls[-1] != ("get_object", f"factor-lake-data/backtest-results/{saved_id}.json")
+
+    report, checks = _selfcheck(s3, _PingInvoker(), analysis_id="c" * 64)
+    assert checks["saved analyses: read"]["ok"] is False and report["ok"] is True
+    assert "saved analyses do not open (FakeClientError" in checks["saved analyses: read"]["detail"]
+    report, checks = _selfcheck(s3, _PingInvoker(), analysis_id="../../not-an-id")
+    assert "saved analyses: read" not in checks
+
+
+def test_the_handler_passes_the_named_analysis_to_the_selfcheck(monkeypatch):
+    seen = []
+    monkeypatch.setattr(lambda_handler, "run_selfcheck", lambda app, analysis_id="": seen.append(analysis_id))
+    lambda_handler.handler({"_selfcheck": "run"}, None)
+    lambda_handler.handler({"_selfcheck": "run", "analysis_id": "a" * 64}, None)
+    assert seen == ["", "a" * 64]
 
 
 # ---- One description of the Lambda for both deploy paths -------------------------------

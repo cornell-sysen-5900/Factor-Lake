@@ -25,7 +25,7 @@ read -rs FACTOR_LAKE_APP_PASSWORD && export FACTOR_LAKE_APP_PASSWORD
 
 | Script option | What it does |
 |---|---|
-| `--check` | Reports what the function's role may do |
+| `--check` | Reports what the function's role may do. Add `--analysis-id <ID>` to test reading that saved analysis |
 | `--destroy` | Removes the URL, its two permissions and the function, nothing else |
 | `--print-role-policy` | Prints the role policy below as JSON |
 | `--purge-runs expired` or `all` | Deletes run records in S3 |

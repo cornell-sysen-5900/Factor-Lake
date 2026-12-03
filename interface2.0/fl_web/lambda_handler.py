@@ -6,8 +6,9 @@ One function serves three kinds of event:
    or from an API Gateway stage (pages under ROOT_PATH, e.g. "/prod").
 2. Self-invoked worker events (`{"_worker": "run_backtest", "run_id": ..., "job": ...}`),
    sent with `InvocationType="Event"` so a backtest never holds a page request open.
-3. Self-check events (`{"_selfcheck": "run"}`), sent by a deployer with lambda:InvokeFunction
-   to learn what the function's role may do (fl_web/selfcheck.py).
+3. Self-check events (`{"_selfcheck": "run"}`, optionally with an `analysis_id` to read),
+   sent by a deployer with lambda:InvokeFunction to learn what the function's role may do
+   (fl_web/selfcheck.py).
 
 Events 2 and 3 cannot come from the internet: a URL request always arrives wrapped as an
 HTTP event, so its body never becomes one of these top-level keys.
@@ -32,5 +33,5 @@ def handler(event: Dict[str, Any], context: Any) -> Any:
     if isinstance(event, dict) and event.get("_selfcheck") == "noop":
         return {"ok": True}
     if isinstance(event, dict) and event.get("_selfcheck") == "run":
-        return run_selfcheck(app)
+        return run_selfcheck(app, str(event.get("analysis_id") or ""))
     return _mangum(event, context)

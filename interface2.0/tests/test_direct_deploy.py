@@ -388,6 +388,17 @@ def test_a_missing_required_permission_fails_the_deploy_command(session):
     assert session.run("--check", "--function-name", NAME) == 1
 
 
+def test_check_can_name_a_saved_analysis_for_the_function_to_read(session):
+    import json
+
+    session.run(*BASE)
+    session.lam.calls.clear()
+    session.run("--check", "--function-name", NAME)
+    session.run("--check", "--function-name", NAME, "--analysis-id", "a" * 64)
+    events = [json.loads(kwargs["Payload"]) for name, kwargs in session.lam.calls if name == "invoke"]
+    assert events == [{"_selfcheck": "run"}, {"_selfcheck": "run", "analysis_id": "a" * 64}]
+
+
 def test_a_url_that_does_not_answer_fails_the_deploy_command(session):
     def no_answer(url):
         raise OSError("HTTP Error 403: Forbidden")
