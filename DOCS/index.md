@@ -57,9 +57,7 @@ The menu has six sections, one for each kind of reader.
 
 | Page | What it covers |
 |---|---|
-| [Supabase Setup](SUPABASE_SETUP.md) | Legacy fallback only: Supabase credentials and the table archiver |
-| [Supabase Upload Tool](SUPABASE_UPLOAD_TOOL.md) | Legacy fallback only: create Supabase tables and upload files to them |
-| [Supabase Maintenance](SUPABASE_MAINTENANCE_GUIDE.md) | Legacy fallback only: Supabase UI operations, schema changes, and code mapping updates |
+| [Supabase (Legacy)](SUPABASE_LEGACY.md) | What is left of Supabase in the repo: settings, the table archiver and the upload tool. Not needed to run the app |
 
 ---
 

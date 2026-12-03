@@ -98,7 +98,7 @@ uv run python scripts/publish_data_to_s3.py --universe new_data.xlsx --delisting
 4. Files can be `.csv`, `.xlsx`, `.xls` or `.parquet`, with the same columns as the former Supabase tables.
 5. The script refuses files the app could not use (for example, no `Date` column), uploads, and reads the file back to confirm the row count.
 6. The app picks up the new data within 6 hours. To see it immediately, reboot the app from Streamlit Cloud (Manage app → Reboot app).
-7. Legacy: `--from-supabase` copies the old Supabase tables instead; it applies only to the Legacy fallback (see [Supabase Setup](SUPABASE_SETUP.md)).
+7. Legacy: `--from-supabase` copies the old Supabase tables instead; it applies only to the Legacy fallback (see [Supabase (Legacy)](SUPABASE_LEGACY.md)).
 
 ## 4. Publish the daily stock data
 

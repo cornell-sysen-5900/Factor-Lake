@@ -79,7 +79,7 @@ uv run pytest tests/integration -v
 
 The live backtest Lambda is checked by a script, not by pytest: `uv run python scripts/check_backtest_lambda.py` (needs the AWS keys and `FACTOR_LAKE_BACKTEST_LAMBDA`; see `DOCS/AWS_LAMBDA_BACKTESTS.md`).
 
-Legacy: `test_supabase.py` and `test_backtest_regression.py` cover the Supabase fallback and run only when `SUPABASE_URL` and `SUPABASE_KEY` are set (see `DOCS/SUPABASE_SETUP.md`).
+Legacy: `test_supabase.py` and `test_backtest_regression.py` cover the Supabase fallback and run only when `SUPABASE_URL` and `SUPABASE_KEY` are set (see `DOCS/SUPABASE_LEGACY.md`).
 
 ### All tests (unit + integration)
 

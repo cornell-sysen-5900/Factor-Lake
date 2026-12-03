@@ -224,7 +224,7 @@ The menu has six sections, one for each kind of reader:
 | **Operations** | Admins who deploy and run the app and AWS | Deployment, Streamlit Admin Guide, AWS S3 Data Source, Backtests in AWS Lambda |
 | **Data** | People who update or read the WRDS data | WRDS Data Update Guide, GICS Mapping |
 | **Design** | Anyone who wants to know how it fits together | Architecture, WRDS Mode Design |
-| **Archive (Legacy)** | Reference for what is no longer in use | Supabase Setup, Supabase Upload Tool, Supabase Maintenance |
+| **Archive (Legacy)** | Reference for what is no longer in use | Supabase (Legacy) |
 
 When adding a new guide, put it in the section of the reader it is for, next to related guides.
 

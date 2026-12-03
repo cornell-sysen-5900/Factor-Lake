@@ -65,4 +65,4 @@ Secrets and variables live under Settings → Secrets and variables → Actions.
 
 ## Legacy fallback
 
-Supabase is no longer part of the running system. The code keeps it only as a Legacy fallback (`app/streamlit_utils.py`, `src/supabase_client.py`), and analyses saved before the app became WRDS-only still open by ID. The [Supabase Setup](SUPABASE_SETUP.md) page covers it.
+Supabase is no longer part of the running system. The code keeps it only as a Legacy fallback (`app/streamlit_utils.py`, `src/supabase_client.py`), and analyses saved before the app became WRDS-only still open by ID. The [Supabase (Legacy)](SUPABASE_LEGACY.md) page covers it.

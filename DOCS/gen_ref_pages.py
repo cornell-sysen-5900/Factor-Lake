@@ -1,5 +1,6 @@
 """
-Auto-generates MkDocs reference pages for every Python module in the codebase.
+Auto-generates MkDocs reference pages for every Python module in the codebase. It also copies the pages kept in
+pipeline/ into the site (COPIED_PAGES) and keeps the old addresses of renamed pages working (REDIRECTS).
 
 This script is executed automatically by the `mkdocs-gen-files` plugin at the
 start of every `mkdocs build` and `mkdocs serve` run.  It walks the source
@@ -49,6 +50,30 @@ def _github_links(text: str, source: Path) -> str:
         return f"{m.group(1)}({REPO_BLOB}/{full}{'#' + anchor if anchor else ''})"
     return re.sub(r"(\[[^\]]*\])\(([^)\s]+)\)", fix, text)
 
+
+# Old page addresses that still work: each opens the page that replaced it. {old page: new page}
+REDIRECTS = {
+    "SUPABASE_SETUP": "SUPABASE_LEGACY",
+    "SUPABASE_UPLOAD_TOOL": "SUPABASE_LEGACY",
+    "SUPABASE_MAINTENANCE_GUIDE": "SUPABASE_LEGACY",
+}
+REDIRECT_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>This page has moved</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{url}">
+<script>location.replace("{url}" + location.hash)</script>
+<meta http-equiv="refresh" content="0; url={url}">
+</head>
+<body>This page has moved to <a href="{url}">{url}</a>.</body>
+</html>
+"""
+
+for old, new in REDIRECTS.items():
+    with mkdocs_gen_files.open(f"{old}/index.html", "w") as fh:
+        fh.write(REDIRECT_PAGE.format(url=f"../{new}/"))
 
 for source, page in COPIED_PAGES.items():
     with mkdocs_gen_files.open(page, "w") as fh:

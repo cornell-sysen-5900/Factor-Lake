@@ -17,7 +17,7 @@ FACTOR_LAKE_BACKTEST_LAMBDA = "factor-lake-backtest"   # the backtest Lambda's n
 
 The key needs to read the S3 data and invoke the Lambda; see [AWS S3 Data Source](DOCS/AWS_S3_DATA.md) and [Backtests in AWS Lambda](DOCS/AWS_LAMBDA_BACKTESTS.md).
 
-Legacy fallback (optional): `SUPABASE_URL` and `SUPABASE_KEY` are read only by the retained Legacy code; see [Supabase Setup](DOCS/SUPABASE_SETUP.md).
+Legacy fallback (optional): `SUPABASE_URL` and `SUPABASE_KEY` are read only by the retained Legacy code; see [Supabase (Legacy)](DOCS/SUPABASE_LEGACY.md).
 
 ## Quick Start (Local)
 

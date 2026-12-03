@@ -82,6 +82,4 @@ nav:
     - Architecture: ARCHITECTURE.md
     - WRDS Mode Design: WRDS_MODE_DESIGN.md
   - Archive (Legacy):
-    - Supabase Setup: SUPABASE_SETUP.md
-    - Supabase Upload Tool: SUPABASE_UPLOAD_TOOL.md
-    - Supabase Maintenance: SUPABASE_MAINTENANCE_GUIDE.md
+    - Supabase (Legacy): SUPABASE_LEGACY.md
