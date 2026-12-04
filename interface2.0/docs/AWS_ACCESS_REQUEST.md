@@ -42,6 +42,7 @@ never created.
 | `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` | `factor-lake-data/interface2-runs/*` | Allowed |
 | `s3:GetObject` | `factor-lake-data/backtest-results/*` | Allowed |
 | `lambda:InvokeFunction` | `sysen5900-factor-lake-backtest-dev` | **Denied. No backtest can run** |
+| `lambda:InvokeFunction` | `sysen5900-factor-lake-backtest` (for production) | Not tested: the trial used the dev Lambda only |
 | `s3:ListBucket` | Those two folders | Denied. No Scoreboard, no clean-up of old run records |
 | `lambda:InvokeFunction` | The UI function itself | Denied. Each run is done inside its own request |
 
@@ -56,6 +57,12 @@ Add to `Sysen5900LambdaExecRole`:
       "Effect": "Allow",
       "Action": "lambda:InvokeFunction",
       "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:sysen5900-factor-lake-backtest-dev"
+    },
+    {
+      "Sid": "InvokeBacktestLambdaForProduction",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:sysen5900-factor-lake-backtest"
     },
     {
       "Sid": "InvokeItselfForBackgroundRuns",
@@ -81,11 +88,19 @@ Add to `Sysen5900LambdaExecRole`:
 }
 ```
 
-Only the first statement is required. For production, add the live backtest Lambda's ARN to it.
+`InvokeBacktestLambda` is required now, to test against the dev Lambda. `InvokeBacktestLambdaForProduction` is
+for production: the deployed app will invoke the live backtest Lambda. The other two are optional.
 
 ## Notes
 
 - The backtest Lambda runs as the same role, so these additions apply to it too. A separate role for the UI
-  would avoid that: `python infra/direct/deploy.py --print-role-policy --backtest-lambda <name> --bucket <bucket>`
-  prints its whole policy, and the student user would then need `iam:PassRole` on it.
+  would avoid that; the student user would then need `iam:PassRole` on it. This prints that role's whole policy,
+  which includes the statements above:
+
+  ```bash
+  python infra/direct/deploy.py --print-role-policy --bucket sysen-5900-factor-lake \
+    --backtest-lambda sysen5900-factor-lake-backtest-dev \
+    --production-backtest-lambda sysen5900-factor-lake-backtest \
+    --function-name 'sysen5900-factor-lake-interface2*'
+  ```
 - To check the result, deploy and run `python infra/direct/deploy.py --check --function-name <UI function>`.

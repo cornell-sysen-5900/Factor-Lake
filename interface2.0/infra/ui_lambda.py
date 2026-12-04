@@ -84,11 +84,15 @@ def role_policy(
     data_bucket: str,
     data_prefix: str = DEFAULT_DATA_PREFIX,
     partition: str = "aws",
+    production_backtest_lambda_name: str = "",
 ) -> Dict[str, Any]:
     """
     Everything the function's role needs besides CloudWatch logs. The CDK path attaches it
     to the role it creates; with an existing role, an admin compares the role against it
     (`deploy.py --print-role-policy`).
+
+    `production_backtest_lambda_name` adds a statement of its own for a second backtest
+    Lambda, for a role that a development and a production deployment share.
 
     The app reads saved analyses, keeps its run records, and invokes two functions. It has
     no access to the market data.
@@ -96,11 +100,17 @@ def role_policy(
     prefix = (data_prefix or DEFAULT_DATA_PREFIX).strip("/")
     bucket_arn = f"arn:{partition}:s3:::{data_bucket}"
     function_arn = f"arn:{partition}:lambda:{region}:{account}:function:"
+    production = []
+    if production_backtest_lambda_name and production_backtest_lambda_name != backtest_lambda_name:
+        production = [{"Sid": "InvokeBacktestLambdaForProduction", "Effect": "Allow",
+                       "Action": "lambda:InvokeFunction",
+                       "Resource": f"{function_arn}{production_backtest_lambda_name}"}]
     return {
         "Version": "2012-10-17",
         "Statement": [
             {"Sid": "InvokeBacktestLambda", "Effect": "Allow", "Action": "lambda:InvokeFunction",
              "Resource": f"{function_arn}{backtest_lambda_name}"},
+            *production,
             # Optional: without it each run is done inside its own request
             {"Sid": "InvokeItselfForBackgroundRuns", "Effect": "Allow", "Action": "lambda:InvokeFunction",
              "Resource": f"{function_arn}{function_name}"},

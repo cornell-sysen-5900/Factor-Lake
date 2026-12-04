@@ -329,6 +329,21 @@ def test_the_environment_builds_the_app_the_spec_describes(monkeypatch):
     assert app.state.root_path == "" and app.state.s3_store.bucket == "data-bucket"
 
 
+def test_the_role_policy_can_name_a_production_backtest_lambda_in_a_statement_of_its_own():
+    base = ui_lambda.role_policy("us-east-1", "000000000000", "ui-fn", "backtest-dev", "data-bucket")
+    both = ui_lambda.role_policy("us-east-1", "000000000000", "ui-fn", "backtest-dev", "data-bucket",
+                                 production_backtest_lambda_name="backtest-live")
+    assert [s["Sid"] for s in both["Statement"]][:2] == ["InvokeBacktestLambda", "InvokeBacktestLambdaForProduction"]
+    assert both["Statement"][1] == {
+        "Sid": "InvokeBacktestLambdaForProduction", "Effect": "Allow", "Action": "lambda:InvokeFunction",
+        "Resource": "arn:aws:lambda:us-east-1:000000000000:function:backtest-live",
+    }
+    # Nothing else changes, and naming the same Lambda twice adds nothing
+    assert [s for s in both["Statement"] if s["Sid"] != "InvokeBacktestLambdaForProduction"] == base["Statement"]
+    assert ui_lambda.role_policy("us-east-1", "000000000000", "ui-fn", "backtest-dev", "data-bucket",
+                                 production_backtest_lambda_name="backtest-dev") == base
+
+
 def test_the_role_policy_is_least_privilege():
     policy = ui_lambda.role_policy("us-east-1", "000000000000", "ui-fn", "backtest-fn", "data-bucket")
     by_sid = {s["Sid"]: s for s in policy["Statement"]}
@@ -340,6 +355,8 @@ def test_the_role_policy_is_least_privilege():
         "Sid": "ReadSavedAnalyses", "Effect": "Allow", "Action": "s3:GetObject",
         "Resource": "arn:aws:s3:::data-bucket/factor-lake-data/backtest-results/*",
     }
+
+    assert "InvokeBacktestLambdaForProduction" not in by_sid       # only when a second Lambda is named
 
     writes = [s for s in policy["Statement"] if {"s3:PutObject", "s3:DeleteObject"} & set(_actions(s))]
     assert [s["Sid"] for s in writes] == ["RunRecords"]            # it writes only its own records

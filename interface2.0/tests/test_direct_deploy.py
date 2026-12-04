@@ -490,9 +490,47 @@ def test_print_role_policy_needs_no_aws_call(session):
     assert '"arn:aws:lambda:us-east-1:000000000000:function:existing-backtest"' in session.output
     assert "data-bucket/factor-lake-data/interface2-runs/*" in session.output
 
+    assert "InvokeBacktestLambdaForProduction" not in session.output
+
     session.lines.clear()
     session.run("--print-role-policy", "--backtest-lambda", "existing-backtest", "--bucket", "data-bucket")
-    assert ":<account>:function:" in session.output
+    assert ":<account-id>:function:" in session.output
+
+
+def test_print_role_policy_can_add_the_production_backtest_lambda(session):
+    import json
+
+    assert session.run("--print-role-policy", "--backtest-lambda", "existing-backtest", "--bucket", "data-bucket",
+                       "--production-backtest-lambda", "live-backtest", "--role-arn", ROLE) == 0
+    by_sid = {s["Sid"]: s for s in json.loads(session.output)["Statement"]}
+    functions = "arn:aws:lambda:us-east-1:000000000000:function:"
+    assert by_sid["InvokeBacktestLambda"]["Resource"] == f"{functions}existing-backtest"
+    assert by_sid["InvokeBacktestLambdaForProduction"]["Resource"] == f"{functions}live-backtest"
+    assert by_sid["InvokeBacktestLambdaForProduction"]["Action"] == "lambda:InvokeFunction"
+    assert session.services == []
+
+
+def test_the_access_request_shows_the_role_statements_the_script_prints(session):
+    import json
+    import re
+
+    text = (INFRA_DIR.parent / "docs" / "AWS_ACCESS_REQUEST.md").read_text()
+    blocks = [json.loads(block) for block in re.findall(r"```json\n(.*?)```", text, flags=re.S)]
+    user_policy, role_policy = blocks
+    # The command the document gives prints every statement it asks the admin to add
+    assert session.run("--print-role-policy", "--backtest-lambda", "sysen5900-factor-lake-backtest-dev",
+                       "--production-backtest-lambda", "sysen5900-factor-lake-backtest",
+                       "--bucket", "sysen-5900-factor-lake",
+                       "--function-name", "sysen5900-factor-lake-interface2*") == 0
+    for argument in ("--production-backtest-lambda sysen5900-factor-lake-backtest ", "--print-role-policy"):
+        assert argument in text
+    printed = {s["Sid"]: s for s in json.loads(session.output)["Statement"]}
+    assert [s for s in role_policy["Statement"] if printed.get(s["Sid"]) != s] == []
+    assert {"InvokeBacktestLambda", "InvokeBacktestLambdaForProduction"} <= {s["Sid"] for s in role_policy["Statement"]}
+    # The student user's actions are limited to the UI functions
+    (statement,) = user_policy["Statement"]
+    assert statement["Resource"].endswith(":function:sysen5900-factor-lake-interface2*")
+    assert all(action.startswith("lambda:") for action in statement["Action"])
 
 
 def _records(s3, clock, old, new):

@@ -27,7 +27,7 @@ read -rs FACTOR_LAKE_APP_PASSWORD && export FACTOR_LAKE_APP_PASSWORD
 |---|---|
 | `--check` | Reports what the function's role may do. Add `--analysis-id <ID>` to test reading that saved analysis |
 | `--destroy` | Removes the URL, its two permissions and the function, nothing else |
-| `--print-role-policy` | Prints the role policy below as JSON |
+| `--print-role-policy` | Prints the role policy below as JSON. `--production-backtest-lambda <name>` adds a second backtest Lambda |
 | `--purge-runs expired` or `all` | Deletes run records in S3 |
 | `--login on` or `off` | `on` refuses to deploy without a password; `off` removes the login |
 

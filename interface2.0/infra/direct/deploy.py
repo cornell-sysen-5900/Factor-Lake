@@ -389,6 +389,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="A saved analysis ID for the role check to try to read (it needs one when the "
                              "role may not list the saved analyses)")
     parser.add_argument("--dry-run", action="store_true", help="Say what a deploy would do, and change nothing")
+    parser.add_argument("--production-backtest-lambda", default="",
+                        help="With --print-role-policy: a second backtest Lambda the role may invoke, "
+                             "as a statement marked for production")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--destroy", action="store_true", help="Remove the function, its URL and permissions")
     actions.add_argument("--check", action="store_true", help="Only ask the deployed function what its role may do")
@@ -407,7 +410,7 @@ def _need(args: argparse.Namespace, *names: str) -> None:
 
 def _account_of(role_arn: Optional[str]) -> str:
     parts = (role_arn or "").split(":")
-    return parts[4] if len(parts) > 5 and parts[4] else "<account>"
+    return parts[4] if len(parts) > 5 and parts[4] else "<account-id>"
 
 
 def run(
@@ -423,8 +426,9 @@ def run(
     name = args.function_name
     if args.print_role_policy:
         _need(args, "backtest_lambda", "bucket")
-        log(json.dumps(ui_lambda.role_policy(args.region, _account_of(args.role_arn), name, args.backtest_lambda,
-                                             args.bucket, args.prefix), indent=2))
+        log(json.dumps(ui_lambda.role_policy(
+            args.region, _account_of(args.role_arn), name, args.backtest_lambda, args.bucket, args.prefix,
+            production_backtest_lambda_name=args.production_backtest_lambda), indent=2))
         return 0
     if args.purge_runs:
         _need(args, "bucket")
