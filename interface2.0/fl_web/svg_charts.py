@@ -6,7 +6,8 @@ adapt automatically to both Terminal and Modern skins.
 
 import html
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 def _year_label(raw: object) -> str:
@@ -342,4 +343,175 @@ def cohorts_svg(
     return (
         f'<svg class="svg-chart" viewBox="0 0 {width} {height}" role="img" '
         f'aria-label="Top vs Bottom cohort chart">{grid}{"".join(lines)}{legend}</svg>'
+    )
+
+
+# ---- Volatility targeting ----------------------------------------------------------------
+
+VOL_STEPS = (1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0)
+EXPOSURE_STEPS = (0.25, 0.5, 1.0, 2.0)
+# The second series colour; theme.css sets it for each skin
+SERIES2 = "var(--series2, #3f8fe8)"
+
+
+def _day_number(raw: object) -> Optional[int]:
+    try:
+        return date.fromisoformat(str(raw)[:10]).toordinal()
+    except ValueError:
+        return None
+
+
+def _nice_top(value: float, steps: Sequence[float]) -> Tuple[float, float]:
+    """(top, step): the lowest multiple of a round step at or above `value`, with at most 6 gridlines."""
+    value = max(float(value), 1e-9)
+    step = next((s for s in steps if value <= s * 5), steps[-1] * math.ceil(value / (steps[-1] * 5)))
+    return math.ceil(value / step - 1e-9) * step, step
+
+
+def _segments(points: Sequence[Optional[Tuple[float, float]]]) -> List[List[Tuple[float, float]]]:
+    """The runs of consecutive points: a missing value breaks the line instead of joining across it."""
+    runs: List[List[Tuple[float, float]]] = [[]]
+    for point in points:
+        if point is None:
+            runs.append([])
+        else:
+            runs[-1].append(point)
+    return [run for run in runs if len(run) > 1]
+
+
+def _legend_row(items: Sequence[Tuple[str, str, str, str]], x: float, y: float) -> str:
+    """One row of (kind, label, stroke, dash): a line or marker sample, then the label in the text colour."""
+    parts: List[str] = []
+    for kind, label, stroke, dash in items:
+        if kind == "marker":
+            parts.append(f'<circle cx="{x + 8:.1f}" cy="{y - 4:.1f}" r="4" fill="var(--panel)" '
+                         f'stroke="{stroke}" stroke-width="1.5"/>')
+        else:
+            dashes = f' stroke-dasharray="{dash}"' if dash else ""
+            parts.append(f'<line x1="{x:.1f}" y1="{y - 4:.1f}" x2="{x + 16:.1f}" y2="{y - 4:.1f}" stroke="{stroke}" '
+                         f'stroke-width="2"{dashes}/>')
+        parts.append(f'<text x="{x + 22:.1f}" y="{y:.1f}" fill="var(--text)" font-size="11">'
+                     f"{html.escape(label)}</text>")
+        x += 22 + len(label) * 6.7 + 16
+    return "".join(parts)
+
+
+def _panel_grid(top: float, bottom: float, left: float, right: float, value_top: float, step: float,
+                suffix: str) -> str:
+    parts: List[str] = []
+    value = 0.0
+    while value <= value_top + 1e-9:
+        y = bottom - value / value_top * (bottom - top)
+        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="var(--line)" '
+                     f'stroke-dasharray="3 3" stroke-width="1"/>')
+        parts.append(f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" fill="var(--muted)" '
+                     f'font-size="11">{value:g}{suffix}</text>')
+        value += step
+    return "".join(parts)
+
+
+def vol_target_svg(block: Dict[str, Any], width: int = 760, height: int = 456) -> str:
+    """
+    A result's vol_target block as two panels on one date axis (never two scales on one
+    panel): above, the target, the realized volatility of the last 3 months with and
+    without targeting, and the volatility estimated at each rebalance; below, the exposure
+    each rebalance set, held until the next, with the leverage cap and 1.0x marked.
+    The series differ by dash as well as colour, and the tables below the chart hold the
+    same numbers.
+    """
+    months = [_day_number(d) for d in block.get("monthly_dates") or []]
+    rebalances = [_day_number(d) for d in block.get("rebalance_dates") or []]
+    if not months or not rebalances or None in months or None in rebalances:
+        return (
+            '<svg class="svg-chart" viewBox="0 0 760 80">'
+            '<text x="16" y="42" fill="var(--muted)">No volatility targeting series available.</text>'
+            "</svg>"
+        )
+    first, last = min(months[0], rebalances[0]), max(months[-1], rebalances[-1])
+    pad_l, pad_r = 58, 18
+    plot_w = width - pad_l - pad_r
+
+    def x_of(day: int) -> float:
+        return pad_l + (day - first) / max(1, last - first) * plot_w
+
+    def percent(values: Any) -> List[Optional[float]]:
+        return [None if v is None else float(v) * 100.0 for v in values or []]
+
+    target, cap = float(block["target_pct"]), float(block["max_leverage"])
+    with_target = percent(block.get("realized_vol_3m"))
+    without = percent(block.get("unscaled_realized_vol_3m"))
+    estimates = percent(block.get("est_vol"))
+    exposure = [float(k) for k in block.get("exposure") or []]
+
+    # Panel 1: volatility
+    top1, bottom1 = 48.0, 250.0
+    shown = [v for v in with_target + without + estimates if v is not None]
+    vol_top, vol_step = _nice_top(max([target] + shown) * 1.05, VOL_STEPS)
+
+    def y_vol(value: float) -> float:
+        return bottom1 - value / vol_top * (bottom1 - top1)
+
+    parts: List[str] = [
+        f'<text x="{pad_l}" y="16" fill="var(--text)" font-size="12" font-weight="600">'
+        "Volatility (annualized, last 3 months)</text>",
+        _legend_row([("line", f"Target ({target:g}%)", "var(--muted)", "6 4"),
+                     ("line", "With targeting", "var(--accent)", ""),
+                     ("line", "Without targeting", SERIES2, "2 3"),
+                     ("marker", "Estimated at rebalance", "var(--muted)", "")], pad_l, 36),
+        _panel_grid(top1, bottom1, pad_l, width - pad_r, vol_top, vol_step, "%"),
+        f'<line x1="{pad_l}" y1="{y_vol(target):.1f}" x2="{width - pad_r}" y2="{y_vol(target):.1f}" '
+        f'stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 4"/>',
+    ]
+    for values, stroke, dash in ((without, SERIES2, ' stroke-dasharray="2 3"'), (with_target, "var(--accent)", "")):
+        points = [None if v is None else (x_of(day), y_vol(v)) for day, v in zip(months, values)]
+        for run in _segments(points):
+            parts.append(f'<polyline fill="none" stroke="{stroke}" stroke-width="2"{dash} '
+                         f'points="{_polyline(run)}"/>')
+    radius = 4 if len(rebalances) <= 80 else 3
+    for label, day, value in zip(block.get("rebalance_dates") or [], rebalances, estimates):
+        if value is not None:
+            parts.append(f'<circle cx="{x_of(day):.1f}" cy="{y_vol(value):.1f}" r="{radius}" fill="var(--panel)" '
+                         f'stroke="var(--muted)" stroke-width="1.5">'
+                         f"<title>{html.escape(str(label))}: estimated {value:.1f}%</title></circle>")
+
+    # Panel 2: exposure, held from each rebalance to the next
+    top2, bottom2 = 316.0, 426.0
+    exp_top, exp_step = _nice_top(max([cap, 1.0] + exposure) * 1.05, EXPOSURE_STEPS)
+
+    def y_exp(value: float) -> float:
+        return bottom2 - value / exp_top * (bottom2 - top2)
+
+    references = [("line", "Exposure", "var(--accent)", "")]
+    if cap != 1.0:              # a 1.0x cap is the fully invested line
+        references.append(("line", f"Cap ({cap:.1f}x)", "var(--muted)", "2 3"))
+    references.append(("line", "Fully invested (1.0x)", "var(--muted)", "6 4"))
+    parts += [
+        f'<text x="{pad_l}" y="284" fill="var(--text)" font-size="12" font-weight="600">'
+        "Exposure (share of value in stocks)</text>",
+        _legend_row(references, pad_l, 304),
+        _panel_grid(top2, bottom2, pad_l, width - pad_r, exp_top, exp_step, "x"),
+    ]
+    for kind, _, stroke, dash in references[1:]:
+        level = 1.0 if dash == "6 4" else cap
+        parts.append(f'<line x1="{pad_l}" y1="{y_exp(level):.1f}" x2="{width - pad_r}" y2="{y_exp(level):.1f}" '
+                     f'stroke="{stroke}" stroke-width="1.5" stroke-dasharray="{dash}"/>')
+    if exposure:
+        steps = [f"M{x_of(rebalances[0]):.1f},{y_exp(exposure[0]):.1f}"]
+        for day, value in zip(rebalances[1:], exposure[1:]):
+            steps.append(f"H{x_of(day):.1f}V{y_exp(value):.1f}")
+        steps.append(f"H{x_of(last):.1f}")
+        parts.append(f'<path fill="none" stroke="var(--accent)" stroke-width="2" d="{"".join(steps)}"/>')
+
+    # One date axis for both panels: a label at the start of each year, thinned to at most 8
+    years = list(range(date.fromordinal(first).year + 1, date.fromordinal(last).year + 1))
+    ticks = [(date(year, 1, 1).toordinal(), str(year)) for year in years]
+    if not ticks or x_of(ticks[0][0]) - x_of(first) > 60:       # room for the first year at the left edge
+        ticks.insert(0, (first, str(date.fromordinal(first).year)))
+    for day, label in ticks[::max(1, math.ceil(len(ticks) / 8))]:
+        parts.append(f'<text x="{x_of(day):.1f}" y="{height - 10}" text-anchor="middle" fill="var(--muted)" '
+                     f'font-size="11">{label}</text>')
+    return (
+        f'<svg class="svg-chart" viewBox="0 0 {width} {height}" role="img" aria-label="Volatility targeting: '
+        f'realized volatility against the {target:g}% target, and the exposure set at each rebalance">'
+        f"{''.join(parts)}</svg>"
     )

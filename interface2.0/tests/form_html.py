@@ -62,7 +62,7 @@ def submitted_fields(form: Dict[str, Any]) -> List[Tuple[str, str]]:
             fields.append((name, a.get("value", "")))
     for sel in form["selects"]:
         name = sel["attrs"].get("name")
-        if not name or not sel["options"]:
+        if not name or not sel["options"] or "disabled" in sel["attrs"]:
             continue
         chosen = [o for o in sel["options"] if "selected" in o] or sel["options"][:1]
         fields.append((name, chosen[0].get("value", "")))

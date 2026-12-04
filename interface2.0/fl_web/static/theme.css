@@ -1,20 +1,20 @@
 /* Factor-Lake Interface 2.0 skins: Terminal (default, Bloomberg style) & Modern (Cornell red). */
 :root,[data-skin="terminal"]{
   --bg:#000;--panel:#0a0a0a;--text:#e6e6e6;--muted:#8c8c8c;--line:#3a3a3a;
-  --accent:#ffa028;--on-accent:#000;--soft:#241a08;--pos:#00d26a;--neg:#ff3b30;--r:0px;
+  --accent:#ffa028;--on-accent:#000;--soft:#241a08;--pos:#00d26a;--neg:#ff3b30;--series2:#3f8fe8;--r:0px;
   --font:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --num:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
 }
 [data-skin="modern"]{
   --bg:#f4f5f7;--panel:#fff;--text:#1f2933;--muted:#5b6673;--line:#e3e6ea;
-  --accent:#b31b1b;--on-accent:#fff;--soft:#fbeaea;--pos:#1a7f4b;--neg:#c62828;--r:12px;
+  --accent:#b31b1b;--on-accent:#fff;--soft:#fbeaea;--pos:#1a7f4b;--neg:#c62828;--series2:#1f6fb5;--r:12px;
   --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --num:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
 }
 @media(prefers-color-scheme:dark){
   [data-skin="modern"]{
     --bg:#0e1216;--panel:#171c22;--text:#e8ecf0;--muted:#9aa5b1;--line:#2a323b;
-    --accent:#ef5350;--on-accent:#111;--soft:#2a1a1a;--pos:#4cc38a;--neg:#ef5350;
+    --accent:#ef5350;--on-accent:#111;--soft:#2a1a1a;--pos:#4cc38a;--neg:#ef5350;--series2:#3f8fe8;
   }
 }
 

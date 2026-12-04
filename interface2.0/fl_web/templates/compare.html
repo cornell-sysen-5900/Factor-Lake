@@ -66,6 +66,10 @@
           {% for d in compared %}<td>{{ labels.describe_liquidity_limit(d.record.job) }}</td>{% endfor %}
         </tr>
         <tr>
+          <td>Volatility Target</td>
+          {% for d in compared %}<td>{{ labels.compare_vol_target(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
           <td>Weighting</td>
           {% for d in compared %}<td>{{ describe_weighting(d.record.job) }}</td>{% endfor %}
         </tr>

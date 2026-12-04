@@ -18,6 +18,9 @@ Interface 2.0 is a lightweight, fast alternative to the Streamlit UI for running
   - **Hold size:** Top X% of ranked stocks, fixed Top N stocks, or Top 100% (whole filtered universe)
   - **4-level GICS filter:** Sector (11), Industry Group (27), Industry (83), or Sub-Industry (206), plus Fossil Fuel exclusion
   - **Liquidity limit** (20%, 10%, 5% of daily dollar volume) and **Trading costs** (0–500 bps)
+  - **Volatility targeting** (off by default): a target of 5–40% a year, the estimation window and estimator, a
+    leverage cap of 1.0x, 1.5x or 2.0x and the borrowing spread, as in the Streamlit app. Not combined with a
+    liquidity limit yet
   - **Factor Risk** (Fama-French 5-Factor + Momentum Newey-West regression)
   - **Gated WRDS Data Preview** (10-company sample via the existing backtest Lambda). Off by default: rows are
     shown only when this app's `FACTOR_LAKE_WRDS_PREVIEW_APPROVED` is `true` and the Lambda's own flag is on.
@@ -66,7 +69,7 @@ uvicorn fl_web.main:app --reload --host 127.0.0.1 --port 8000
 ### What You Should See
 Open `http://127.0.0.1:8000` in your browser:
 - Top bar with the **Terminal / Modern** skin switch and six tabs (`F1 Analysis`, `F2 Results`, `F3 Compare`, `F4 Scoreboard`, `F5 Data Viewer`, `F6 About`).
-- Left sidebar with WRDS settings (frequency, weighting, combination, fossil fuel filter, 4-level GICS filter, hold size, liquidity limit, trading costs, year range, initial AUM, and **Clear Parameters**).
+- Left sidebar with WRDS settings (frequency, weighting, combination, fossil fuel filter, 4-level GICS filter, hold size, liquidity limit, volatility targeting, trading costs, year range, initial AUM, and **Clear Parameters**).
 - Main workspace with starter presets, 40 factor pills grouped by category, direction toggles, Strategy JSON import/export, and the sticky **Run Backtest** bar at the bottom (disabled with a visible reason until at least one factor is selected or Hold is set to Top 100%).
 
 ---
@@ -77,7 +80,7 @@ Open `http://127.0.0.1:8000` in your browser:
 1. Open **F1 Analysis**.
 2. Choose a **Starter Preset** (e.g., *Quality + Value*) or click individual factor pills across the 8 groups. Hover any pill to read its definition.
 3. For each selected factor, toggle **Higher is better** (`top`) or **Lower is better** (`bottom`).
-4. Adjust sidebar parameters: rebalancing frequency, Equal / Market Cap / Rank weighting, Mixing vs. Integrating, fossil fuel exclusion, 4-level GICS filter, hold size (Top X% / Top N / Top 100%), liquidity limit, trading costs, and start/end year.
+4. Adjust sidebar parameters: rebalancing frequency, Equal / Market Cap / Rank weighting, Mixing vs. Integrating, fossil fuel exclusion, 4-level GICS filter, hold size (Top X% / Top N / Top 100%), liquidity limit, volatility targeting, trading costs, and start/end year.
 5. Optionally enter a **Run Name** and **Notes** in the sticky bottom bar.
 
 ### Running a Backtest
@@ -96,6 +99,9 @@ Open `http://127.0.0.1:8000` in your browser:
   - *Yearly / Period Returns Heatmap*.
   - *Top vs Bottom Cohorts* (on-demand button) and *Ranked Stocks* table for any rebalance date.
 - **Factor Risk & Liquidity:** Fama-French 5-Factor + Momentum exposures/t-stats and cash drag under the liquidity limit.
+- **Volatility Targeting** (runs with it): realized volatility with and without targeting, average exposure,
+  rebalances at the cap and borrowing cost; a with/without table; a chart of volatility against the target and of
+  the exposure; and tables by year and by rebalance. The setting is on the Results line and in Compare.
 
 ### Comparing Runs
 Open **F3 Compare**, enter 2 to 4 run IDs (from your session or saved WRDS/Legacy S3 IDs), and click **Compare** to view their settings and KPIs side by side. Green marks the best value in each row (ties are all green; none when every analysis ties), as in the Streamlit app. There is no Compare chart yet.
@@ -131,6 +137,7 @@ interface2.0/
 │   ├── lambda_handler.py      # AWS Lambda entrypoint (worker + Mangum)
 │   ├── login.py               # Shared-password login (signed cookie)
 │   ├── ui_state.py            # The user's settings in a signed cookie (no server-side session)
+│   ├── vol_target.py          # Volatility targeting: the sidebar's state and what Results shows
 │   ├── selfcheck.py           # What the Lambda's role may do, for a deployer
 │   ├── static/theme.css       # Terminal & Modern skins via CSS variables
 │   └── templates/             # Jinja2 pages + partials/

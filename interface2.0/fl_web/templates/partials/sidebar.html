@@ -67,12 +67,48 @@
 
     <hr class="side-div">
     <h2>Liquidity Limit</h2>
-    <select name="liquidity_limit" aria-label="Liquidity limit">
+    {# Not combined with volatility targeting yet: while that is on, the limit is not used #}
+    <select name="liquidity_limit" aria-label="Liquidity limit" {% if st.vol_target_on %}disabled{% endif %}>
       <option value="" {% if st.liquidity_limit is none %}selected{% endif %}>No limit</option>
       {% for lim in liquidity_limits %}
       <option value="{{ lim }}" {% if st.liquidity_limit == lim %}selected{% endif %}>Max {{ lim | int }}% of daily volume</option>
       {% endfor %}
     </select>
+    {% if vol.liquidity_caption %}<div class="hint">{{ vol.liquidity_caption }}</div>{% endif %}
+
+    <hr class="side-div">
+    <h2>Volatility Targeting</h2>
+    <label class="chk" title="{{ vol.help.on }}">
+      <input type="checkbox" name="vol_target_on" value="1" {% if st.vol_target_on %}checked{% endif %} {% if vol.blocked %}disabled{% endif %}>
+      <span>Target a volatility</span>
+    </label>
+    {% if st.vol_target_on %}
+    <label class="hint" for="vol_target_pct" title="{{ vol.help.target }}">Target volatility (% a year)</label>
+    <input type="number" id="vol_target_pct" name="vol_target_pct" min="{{ vol.target_range[0] }}" max="{{ vol.target_range[1] }}" step="1" value="{{ st.vol_target_pct | num }}">
+    <label class="hint" for="vol_window_days" title="{{ vol.help.window }}">Estimation window</label>
+    <select id="vol_window_days" name="vol_window_days">
+      {% for days, lbl in vol.windows %}
+      <option value="{{ days }}" {% if st.vol_window_days == days %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+    <div class="hint" title="{{ vol.help.leverage }}" style="margin-top:6px">Leverage cap</div>
+    {% for value, lbl in vol.leverages %}
+    <label class="chk">
+      <input type="radio" name="vol_max_leverage" value="{{ value }}" {% if st.vol_max_leverage == value %}checked{% endif %}>
+      <span>{{ lbl }}</span>
+    </label>
+    {% endfor %}
+    <label class="hint" for="vol_borrow_spread_bps" title="{{ vol.help.spread }}">Borrowing spread over the risk-free rate (bps a year)</label>
+    <input type="number" id="vol_borrow_spread_bps" name="vol_borrow_spread_bps" min="0" max="{{ vol.max_spread }}" step="any" value="{{ st.vol_borrow_spread_bps | num }}" {% if vol.spread_disabled %}disabled{% endif %}>
+    <div class="hint" title="{{ vol.help.estimator }}" style="margin-top:6px">Estimator</div>
+    {% for value, lbl in vol.estimators %}
+    <label class="chk">
+      <input type="radio" name="vol_estimator" value="{{ value }}" {% if st.vol_estimator == value %}checked{% endif %}>
+      <span>{{ lbl }}</span>
+    </label>
+    {% endfor %}
+    {% endif %}
+    <div class="hint">{{ vol.caption }}</div>
 
     <hr class="side-div">
     <h2>Trading Costs</h2>

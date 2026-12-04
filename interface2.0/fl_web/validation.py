@@ -45,6 +45,43 @@ def validate_gics_filter(gics_filter: Any) -> Dict[str, Any]:
     return {"level": level, "codes": sorted(set(codes))}
 
 
+def normalize_vol_target(value: Any) -> Optional[Dict[str, Any]]:
+    """
+    A job's volatility targeting, normalized (floats, an int window) so equal settings give
+    the same job and the same saved-result ID; None when it is off. The rules and the
+    messages are src/wrds_vol_target.job_vol_target's.
+    """
+    if value is None:
+        return None
+    fields = catalog.VOL_TARGET_FIELDS
+    if not isinstance(value, dict):
+        raise ValidationError("vol_target must be an object with " + ", ".join(fields) + ".")
+    if missing := [k for k in fields if k not in value]:
+        raise ValidationError(f"vol_target is missing {missing}.")
+    if unknown := [k for k in value if k not in fields]:
+        raise ValidationError(f"vol_target has unknown fields {unknown}.")
+    target, window, estimator = value["target_pct"], value["window_days"], value["estimator"]
+    leverage, spread = value["max_leverage"], value["borrow_spread_bps"]
+    low, high = catalog.VOL_TARGET_MIN_PCT, catalog.VOL_TARGET_MAX_PCT
+    if not _is_number(target) or not low <= target <= high:
+        raise ValidationError(f"The target volatility must be from {low:g}% to {high:g}% a year, not {target!r}.")
+    if not _is_number(window) or float(window) not in catalog.VOL_WINDOW_LABELS:
+        raise ValidationError(
+            f"The estimation window must be one of {list(catalog.VOL_WINDOW_LABELS)} trading days, not {window!r}.")
+    if not isinstance(estimator, str) or estimator not in catalog.VOL_ESTIMATOR_LABELS:
+        raise ValidationError(
+            f"The estimator must be one of {list(catalog.VOL_ESTIMATOR_LABELS)}, not {estimator!r}.")
+    if not _is_number(leverage) or float(leverage) not in catalog.VOL_MAX_LEVERAGES:
+        raise ValidationError(
+            f"The leverage cap must be one of {list(catalog.VOL_MAX_LEVERAGES)}, not {leverage!r}.")
+    if not _is_number(spread) or not 0 <= spread <= catalog.VOL_MAX_BORROW_SPREAD_BPS:
+        raise ValidationError(
+            f"The borrowing spread must be from 0 to {catalog.VOL_MAX_BORROW_SPREAD_BPS:g} bps a year, "
+            f"not {spread!r}.")
+    return {"target_pct": float(target), "window_days": int(window), "estimator": estimator,
+            "max_leverage": float(leverage), "borrow_spread_bps": float(spread)}
+
+
 def validate_and_build_wrds_job(
     *,
     kind: str = "backtest",
@@ -64,6 +101,7 @@ def validate_and_build_wrds_job(
     top_n: Optional[int] = None,
     trading_cost_bps: float = 0.0,
     liquidity_limit: Optional[float] = None,
+    vol_target: Optional[Dict[str, Any]] = None,
     cohort_pct: Optional[float] = None,
     rebalance_date: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -170,6 +208,14 @@ def validate_and_build_wrds_job(
             raise ValidationError("liquidity_limit is only valid for backtest jobs.")
         norm_liquidity = float(liquidity_limit)
 
+    # Volatility targeting: backtests only, and not with a liquidity limit
+    norm_vol_target = normalize_vol_target(vol_target)
+    if norm_vol_target is not None:
+        if kind != "backtest":
+            raise ValidationError("vol_target is only for backtests.")
+        if norm_liquidity is not None:
+            raise ValidationError("Volatility targeting and a liquidity limit cannot be combined yet: choose one.")
+
     # Cohort / Ranked specifics
     norm_cohort: Optional[float] = None
     if kind == "cohort":
@@ -211,6 +257,9 @@ def validate_and_build_wrds_job(
     if use_rank_weight:
         # Only rank weighted jobs have the key, so other jobs keep their saved-result IDs
         job["use_rank_weight"] = True
+    if norm_vol_target is not None:
+        # Only jobs with volatility targeting have the key, so every other job keeps its ID
+        job["vol_target"] = norm_vol_target
     if kind != "ranked" and float(trading_cost_bps) > 0:
         job["trading_cost_bps"] = float(trading_cost_bps)
     return job

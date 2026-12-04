@@ -58,6 +58,24 @@ def describe_liquidity_limit(job: Dict[str, Any]) -> str:
     return "No limit" if limit is None else f"Max {float(limit):g}% of daily volume"
 
 
+def describe_vol_target(job: Dict[str, Any]) -> str:
+    """'Off', or e.g. '15% (63-day sample, max 2.0x)' (src/wrds_vol_target.describe_vol_target)."""
+    vt = job.get("vol_target")
+    if not isinstance(vt, dict):
+        return "Off"
+    try:
+        estimator = "EWMA" if vt["estimator"] == "ewma" else "sample"
+        return (f"{float(vt['target_pct']):g}% ({int(vt['window_days'])}-day {estimator}, "
+                f"max {float(vt['max_leverage']):.1f}x)")
+    except (KeyError, TypeError, ValueError):
+        return "On"
+
+
+def compare_vol_target(job: Dict[str, Any]) -> str:
+    """Compare's Volatility Target cell: a WRDS job's (Off without one); n/a for Legacy, which has none."""
+    return describe_vol_target(job) if job.get("data_mode") == "wrds" else "n/a"
+
+
 def describe_filter(job: Dict[str, Any]) -> str:
     """The GICS filter as 'Industry: Banks, Insurance', the older sector list, or 'All sectors'."""
     gics = job.get("gics_filter")

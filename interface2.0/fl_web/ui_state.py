@@ -63,6 +63,13 @@ def default_state() -> Dict[str, Any]:
         "top_pct": catalog.DEFAULT_TOP_PCT,
         "top_n": catalog.DEFAULT_TOP_N,
         "liquidity_limit": None,
+        # Volatility targeting: off, with main's defaults ready for when it is turned on
+        "vol_target_on": False,
+        "vol_target_pct": catalog.DEFAULT_VOL_TARGET["target_pct"],
+        "vol_window_days": catalog.DEFAULT_VOL_TARGET["window_days"],
+        "vol_estimator": catalog.DEFAULT_VOL_TARGET["estimator"],
+        "vol_max_leverage": catalog.DEFAULT_VOL_TARGET["max_leverage"],
+        "vol_borrow_spread_bps": catalog.DEFAULT_VOL_TARGET["borrow_spread_bps"],
         "trading_cost_bps": 0,
         "selected_factors": {},  # {label: 'top' | 'bottom'}, in the order they were added
         "next_run_name": "",
@@ -126,6 +133,21 @@ def sanitize(raw: Any) -> Dict[str, Any]:
     limit = _number(raw.get("liquidity_limit"))
     if limit is not None and limit in catalog.LIQUIDITY_LIMITS:
         state["liquidity_limit"] = limit
+    state["vol_target_on"] = raw.get("vol_target_on") is True
+    target = _number(raw.get("vol_target_pct"))
+    if target is not None and catalog.VOL_TARGET_MIN_PCT <= target <= catalog.VOL_TARGET_MAX_PCT:
+        state["vol_target_pct"] = target
+    window = _number(raw.get("vol_window_days"))
+    if window is not None and window in catalog.VOL_WINDOW_LABELS:
+        state["vol_window_days"] = int(window)
+    if isinstance(raw.get("vol_estimator"), str) and raw["vol_estimator"] in catalog.VOL_ESTIMATOR_LABELS:
+        state["vol_estimator"] = raw["vol_estimator"]
+    leverage = _number(raw.get("vol_max_leverage"))
+    if leverage is not None and leverage in catalog.VOL_MAX_LEVERAGES:
+        state["vol_max_leverage"] = leverage
+    spread = _number(raw.get("vol_borrow_spread_bps"))
+    if spread is not None and 0 <= spread <= catalog.VOL_MAX_BORROW_SPREAD_BPS:
+        state["vol_borrow_spread_bps"] = spread
     bps = _number(raw.get("trading_cost_bps"))
     if bps is not None:
         state["trading_cost_bps"] = int(max(0, min(catalog.MAX_TRADING_COST_BPS, bps)))

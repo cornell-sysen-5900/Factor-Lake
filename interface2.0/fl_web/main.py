@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, compare, labels, login, scoreboard, svg_charts, ui_state
+from fl_web import catalog, compare, labels, login, scoreboard, svg_charts, ui_state, vol_target
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
@@ -194,6 +194,8 @@ def create_app(
         )
         top_n = int(st["top_n"]) if st["hold_mode"] == "count" else None
         top_pct = None if top_n is not None else float(st["top_pct"])
+        # While volatility targeting is on, the liquidity limit is not used (they cannot be combined yet)
+        targeting = vol_target.settings_from_state(st)
         kwargs: Dict[str, Any] = {
             "kind": kind,
             "factors": ordered_labels,
@@ -211,7 +213,8 @@ def create_app(
             "top_pct": top_pct,
             "top_n": top_n,
             "trading_cost_bps": float(st["trading_cost_bps"]),
-            "liquidity_limit": st["liquidity_limit"],
+            "liquidity_limit": None if targeting is not None else st["liquidity_limit"],
+            "vol_target": targeting,
         }
         kwargs.update(overrides)
         return validate_and_build_wrds_job(**kwargs)
@@ -249,6 +252,7 @@ def create_app(
             "weighting": labels.weighting_key(st),
             "rank_weight_rule": catalog.RANK_WEIGHT_RULE,
             "liquidity_limits": catalog.LIQUIDITY_LIMITS,
+            "vol": vol_target.sidebar_context(st),
             "gics_levels": [(lvl, catalog.GICS_LEVEL_LABELS[lvl]) for lvl in catalog.GICS_LEVEL_ORDER],
             "gics_options": gics_options,
             "first_year": catalog.WRDS_FIRST_YEAR,
@@ -369,6 +373,7 @@ def create_app(
             "cohort_svg": cohort_svg,
             "factor_risk": res.get("factor_risk"),
             "liquidity_limit": res.get("liquidity_limit"),
+            "vol_target": vol_target.results_display(res),
             "rebalance_dates": res.get("rebalance_dates") or [],
         }
 
@@ -645,6 +650,7 @@ def create_app(
         sid, st = get_session(request)
         skin = get_skin(request)
         params = await parse_form(request)
+        vol_was_on, had_limit = bool(st["vol_target_on"]), st["liquidity_limit"] is not None
         if "frequency" in params and params["frequency"][0] in catalog.WRDS_FREQUENCIES:
             st["frequency"] = params["frequency"][0]
         if "weighting" in params and params["weighting"][0] in catalog.WEIGHTINGS:
@@ -682,6 +688,7 @@ def create_app(
                         st["liquidity_limit"] = fl
                 except ValueError:
                     pass
+        vol_target.update_state_from_form(st, params, vol_was_on, had_limit)
         if "trading_cost_bps" in params:
             try:
                 bps = int(float(params["trading_cost_bps"][0]))
@@ -955,6 +962,8 @@ def create_app(
         st["restrict_fossil_fuels"] = job["restrict_fossil_fuels"]
         st["trading_cost_bps"] = int(job.get("trading_cost_bps", 0))
         st["liquidity_limit"] = job.get("liquidity_limit")
+        # A file without vol_target (older files too) opens with volatility targeting off
+        st.update(vol_target.state_from_settings(job.get("vol_target")))
         if job.get("top_n") is not None:
             st["hold_mode"] = "count"
             st["top_n"] = job["top_n"]

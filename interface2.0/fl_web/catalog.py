@@ -55,9 +55,54 @@ RANK_WEIGHT_RULE = (
 )
 # Keys a WRDS job has only when they are set (src/wrds_jobs.WRDS_OPTIONAL_JOB_FIELDS)
 WRDS_OPTIONAL_JOB_FIELDS: Tuple[str, ...] = (
-    "trading_cost_bps", "gics_filter", "top_n", "liquidity_limit", "use_rank_weight",
+    "trading_cost_bps", "gics_filter", "top_n", "liquidity_limit", "use_rank_weight", "vol_target",
 )
 LIQUIDITY_LIMITS: Tuple[float, ...] = (20.0, 10.0, 5.0)
+
+# Volatility targeting: a job's vol_target (src/wrds_vol_target.py) and the sidebar's words
+# (app/vol_target_ui.py). tests/test_vol_target.py checks every value against them.
+VOL_TARGET_FIELDS: Tuple[str, ...] = ("target_pct", "window_days", "estimator", "max_leverage", "borrow_spread_bps")
+VOL_TARGET_MIN_PCT, VOL_TARGET_MAX_PCT = 1.0, 100.0
+# What the sidebar offers (a job may hold any target from MIN to MAX)
+VOL_TARGET_SIDEBAR_RANGE: Tuple[int, int] = (5, 40)
+VOL_WINDOW_LABELS: Dict[int, str] = {
+    21: "21 days (1 month)",
+    63: "63 days (3 months)",
+    100: "100 days",
+    126: "126 days (6 months)",
+    252: "252 days (1 year)",
+}
+VOL_ESTIMATOR_LABELS: Dict[str, str] = {"sample": "Sample", "ewma": "EWMA"}
+VOL_MAX_LEVERAGES: Tuple[float, ...] = (1.0, 1.5, 2.0)
+VOL_MAX_BORROW_SPREAD_BPS = 1000.0
+DEFAULT_VOL_TARGET: Dict[str, Any] = {
+    "target_pct": 15.0, "window_days": 63, "estimator": "sample", "max_leverage": 2.0, "borrow_spread_bps": 50.0,
+}
+VOL_TARGET_ON_HELP = (
+    "Scales the whole portfolio up or down at each rebalance so its expected volatility matches your target. "
+    "The stocks and their weights stay the strategy's; only how much of the money is in them changes. "
+    "The exposure is the target divided by the portfolio's volatility estimated from its stocks' daily "
+    "returns before the rebalance, up to the leverage cap. The rest is cash earning the risk-free rate, or "
+    "money borrowed at the risk-free rate plus the spread."
+)
+VOL_TARGET_PCT_HELP = "The annual volatility the portfolio aims for. Russell 2000 stocks usually run at 20-25%."
+VOL_WINDOW_HELP = (
+    "How many trading days of daily returns, up to the rebalance date, estimate the volatility. "
+    "Shorter reacts faster; longer is steadier."
+)
+VOL_ESTIMATOR_HELP = (
+    "Sample: every day of the window counts the same. EWMA: recent days count more (RiskMetrics, decay 0.94)."
+)
+VOL_LEVERAGE_HELP = (
+    "The most the portfolio may hold in stocks, as a multiple of its value. 1.0x never borrows "
+    "(it only cuts risk); 2.0x is the usual margin limit."
+)
+VOL_SPREAD_HELP = "What borrowing costs above the risk-free rate, in basis points a year (used only above 1.0x)."
+VOL_NO_LIQUIDITY_CAPTION = (
+    "Volatility targeting can't be combined with a liquidity limit yet: set Liquidity Limit to No limit."
+)
+VOL_NO_VOL_TARGET_CAPTION = "Turn Volatility Targeting off to set a liquidity limit."
+VOL_OFF_CAPTION = "The portfolio is always fully invested in its stocks."
 GICS_LEVEL_ORDER: Tuple[str, ...] = ("sector", "industry_group", "industry", "sub_industry")
 GICS_LEVEL_LABELS: Dict[str, str] = {
     "sector": "Sector",

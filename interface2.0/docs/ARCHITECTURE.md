@@ -8,7 +8,7 @@
 1. **Add-only isolation (`interface2.0/`):** Every file created lives inside `interface2.0/`. No existing repository file (`src/`, `app/`, `aws_lambda/`, `tests/`, `DOCS/`, `pyproject.toml`, `uv.lock`, etc.) is modified, ensuring `ENGINE_SOURCES` and `WRDS_ENGINE_SOURCES` hashes remain untouched and existing saved run IDs remain valid. Enforced by `interface2.0/scripts/check_only_new_files.sh`.
 2. **Package naming (`fl_web/`):** Named `fl_web/` rather than `app/` so parity and drift tests can import the repository's existing `app/` and `src/` packages cleanly without module shadowing.
 3. **WRDS-only new analyses (matching `origin/main`):**
-   - New backtests always use `data_mode: "wrds"` with 40 WRDS factors across 8 categories, Semi-annual / Quarterly / Monthly rebalancing, Equal / Market Cap / Rank weighting, Hold size (`Top X%`, `Top N stocks`, or `100%` whole filter), Mixing / Integrating, 4-level GICS filter (`sector`, `industry_group`, `industry`, `sub_industry`), Fossil Fuel ESG filter, Liquidity limit (`No limit`, `20%`, `10%`, `5%`), Trading costs (`0–500 bps`), and Fama-French 5-factor + Momentum Factor Risk regression.
+   - New backtests always use `data_mode: "wrds"` with 40 WRDS factors across 8 categories, Semi-annual / Quarterly / Monthly rebalancing, Equal / Market Cap / Rank weighting, Hold size (`Top X%`, `Top N stocks`, or `100%` whole filter), Mixing / Integrating, 4-level GICS filter (`sector`, `industry_group`, `industry`, `sub_industry`), Fossil Fuel ESG filter, Liquidity limit (`No limit`, `20%`, `10%`, `5%`), Volatility targeting (off by default), Trading costs (`0–500 bps`), and Fama-French 5-factor + Momentum Factor Risk regression.
    - Legacy analyses remain **read-only** for opening and comparing older saved analysis IDs from S3. No new Legacy backtests are submitted.
 4. **One Lambda behind a function URL (Mangum) with a Self-Invoking Worker:**
    - The deployed app is one Lambda function with a public function URL, the S3 run store, and a role that can be an existing one. `infra/ui_lambda.py` describes it once for both deploy paths (`infra/cdk` and `infra/direct/deploy.py`); see `DEPLOY.md`. Pages are served at the root path; the app also works under an API Gateway stage (`ROOT_PATH`).
@@ -21,7 +21,7 @@
      - `InMemoryRunStore` (`memory`) for local `uvicorn` development (background thread worker).
      - `S3RunStore` (`s3`) for AWS: one JSON object per run under `<prefix>/interface2-runs/`, deleted after 24 hours.
      - `DynamoDBRunStore` (`dynamodb`), kept for accounts that prefer a table; neither deploy path creates one.
-5. **No chart library:** All Results visualizations (growth of $1 against selectable benchmark, drawdown, yearly returns heatmap, top vs. bottom cohorts) are rendered as pure server-side SVG in `fl_web/svg_charts.py`.
+5. **No chart library:** All Results visualizations (growth of $1 against selectable benchmark, drawdown, yearly returns heatmap, top vs. bottom cohorts, volatility targeting) are rendered as pure server-side SVG in `fl_web/svg_charts.py`.
 
 ---
 
@@ -81,6 +81,7 @@ Optional keys (included only when active, matching `src/wrds_jobs.py` cache-key 
 - `"gics_filter": {"level": "sector|industry_group|industry|sub_industry", "codes": [...]}` (mutually exclusive with non-empty `selected_sectors`).
 - `"top_n"` (`int >= 1`, sets `"top_pct": null`, omitted for `kind: "cohort"`).
 - `"liquidity_limit"` (`20.0 | 10.0 | 5.0`, `kind: "backtest"` only).
+- `"vol_target": {"target_pct", "window_days", "estimator", "max_leverage", "borrow_spread_bps"}` (`kind: "backtest"` only, never with `liquidity_limit`; normalized as `src/wrds_vol_target.job_vol_target` does). A job without volatility targeting has no such key, so its saved-result ID is unchanged.
 
 ### 3.2 WRDS Cohort, Ranked & Preview Requests
 - **Cohort (`kind: "cohort"`):** `cohort_pct` in `(0, 50]`, `top_pct: 10.0`, no `top_n` or `liquidity_limit`.
@@ -122,6 +123,7 @@ interface2.0/
 │   ├── lambda_handler.py      # AWS Lambda entrypoint (worker dispatch + Mangum)
 │   ├── login.py               # Shared-password login (signed cookie)
 │   ├── ui_state.py            # The user's settings in a signed cookie (no server-side session)
+│   ├── vol_target.py          # Volatility targeting: the sidebar's state and what Results shows
 │   ├── selfcheck.py           # What the Lambda's role may do, for a deployer
 │   ├── static/
 │   │   ├── theme.css          # Terminal (default) & Modern skins via CSS variables
@@ -142,6 +144,7 @@ interface2.0/
     ├── test_function_url.py
     ├── test_s3_run_store.py
     ├── test_login.py
+    ├── test_vol_target.py
     ├── test_direct_deploy.py
     └── test_cdk_synth.py
 ```

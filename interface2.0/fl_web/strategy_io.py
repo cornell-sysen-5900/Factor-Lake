@@ -40,6 +40,9 @@ def export_strategy_json(job: Dict[str, Any], name: str = "", note: str = "") ->
         settings["liquidity_limit"] = float(job["liquidity_limit"])
     if job.get("use_rank_weight"):
         settings["use_rank_weight"] = True
+    if job.get("vol_target") is not None:
+        # Only when volatility targeting is on; files without it open with it off
+        settings["vol_target"] = dict(job["vol_target"])
 
     doc = {
         "schema_version": 1,
@@ -87,6 +90,9 @@ def import_strategy_json(raw: bytes) -> Dict[str, Any]:
     if "use_rank_weight" in s and s["use_rank_weight"] is not True:
         raise ValidationError("use_rank_weight must be true, or left out.")
 
+    if "vol_target" in s and s["vol_target"] is None:
+        raise ValidationError("Leave vol_target out when volatility targeting is off.")
+
     # Validate via the canonical WRDS job validator
     job = validate_and_build_wrds_job(
         kind="backtest",
@@ -106,6 +112,7 @@ def import_strategy_json(raw: bytes) -> Dict[str, Any]:
         top_n=s.get("top_n"),
         trading_cost_bps=s.get("trading_cost_bps", 0),
         liquidity_limit=s.get("liquidity_limit"),
+        vol_target=s.get("vol_target"),
     )
     return {
         "name": str(doc.get("name", ""))[:100],
