@@ -7,10 +7,13 @@
   <div class="hint" style="margin-top:2px">Lambda not configured (set <code>FACTOR_LAKE_BACKTEST_LAMBDA</code>).</div>
   {% endif %}
 
+  {# novalidate: htmx skips a form that fails HTML validation, which silently dropped every
+     setting. The server checks each value, and the redrawn sidebar shows what it kept. #}
   <form hx-post="{{ url('/partials/sidebar') }}"
         hx-target="#sidebar-panel"
         hx-swap="outerHTML"
-        hx-trigger="change delay:120ms">
+        hx-trigger="change delay:120ms"
+        novalidate>
     <input type="hidden" name="has_sidebar" value="1">
 
     <hr class="side-div">
@@ -23,14 +26,15 @@
 
     <hr class="side-div">
     <h2>Portfolio Weighting</h2>
+    {% for key, lbl in weightings %}
     <label class="chk">
-      <input type="radio" name="use_market_cap_weight" value="equal" {% if not st.use_market_cap_weight %}checked{% endif %}>
-      <span>Equal Weight</span>
+      <input type="radio" name="weighting" value="{{ key }}" {% if weighting == key %}checked{% endif %}>
+      <span>{{ lbl }}</span>
     </label>
-    <label class="chk">
-      <input type="radio" name="use_market_cap_weight" value="mcap" {% if st.use_market_cap_weight %}checked{% endif %}>
-      <span>Market Cap Weight</span>
-    </label>
+    {% endfor %}
+    {% if weighting == 'rank' %}
+    <div class="hint">{{ rank_weight_rule }}</div>
+    {% endif %}
 
     <hr class="side-div">
     <h2>Hold Size</h2>
@@ -44,10 +48,10 @@
     </label>
     {% if st.hold_mode == 'count' %}
     <label class="hint" for="top_n">Stocks to hold (N)</label>
-    <input type="number" id="top_n" name="top_n" min="1" max="2000" value="{{ st.top_n }}">
+    <input type="number" id="top_n" name="top_n" min="1" value="{{ st.top_n }}">
     {% else %}
     <label class="hint" for="top_pct">Top % (100 = whole filter)</label>
-    <input type="number" id="top_pct" name="top_pct" min="1" max="100" step="1" value="{{ st.top_pct | int }}">
+    <input type="number" id="top_pct" name="top_pct" min="1" max="100" step="any" value="{{ st.top_pct | num }}">
     {% endif %}
 
     <hr class="side-div">
@@ -63,17 +67,53 @@
 
     <hr class="side-div">
     <h2>Liquidity Limit</h2>
-    <select name="liquidity_limit" aria-label="Liquidity limit">
+    {# Not combined with volatility targeting yet: while that is on, the limit is not used #}
+    <select name="liquidity_limit" aria-label="Liquidity limit" {% if st.vol_target_on %}disabled{% endif %}>
       <option value="" {% if st.liquidity_limit is none %}selected{% endif %}>No limit</option>
       {% for lim in liquidity_limits %}
       <option value="{{ lim }}" {% if st.liquidity_limit == lim %}selected{% endif %}>Max {{ lim | int }}% of daily volume</option>
       {% endfor %}
     </select>
+    {% if vol.liquidity_caption %}<div class="hint">{{ vol.liquidity_caption }}</div>{% endif %}
+
+    <hr class="side-div">
+    <h2>Volatility Targeting</h2>
+    <label class="chk" title="{{ vol.help.on }}">
+      <input type="checkbox" name="vol_target_on" value="1" {% if st.vol_target_on %}checked{% endif %} {% if vol.blocked %}disabled{% endif %}>
+      <span>Target a volatility</span>
+    </label>
+    {% if st.vol_target_on %}
+    <label class="hint" for="vol_target_pct" title="{{ vol.help.target }}">Target volatility (% a year)</label>
+    <input type="number" id="vol_target_pct" name="vol_target_pct" min="{{ vol.target_range[0] }}" max="{{ vol.target_range[1] }}" step="1" value="{{ st.vol_target_pct | num }}">
+    <label class="hint" for="vol_window_days" title="{{ vol.help.window }}">Estimation window</label>
+    <select id="vol_window_days" name="vol_window_days">
+      {% for days, lbl in vol.windows %}
+      <option value="{{ days }}" {% if st.vol_window_days == days %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+    <div class="hint" title="{{ vol.help.leverage }}" style="margin-top:6px">Leverage cap</div>
+    {% for value, lbl in vol.leverages %}
+    <label class="chk">
+      <input type="radio" name="vol_max_leverage" value="{{ value }}" {% if st.vol_max_leverage == value %}checked{% endif %}>
+      <span>{{ lbl }}</span>
+    </label>
+    {% endfor %}
+    <label class="hint" for="vol_borrow_spread_bps" title="{{ vol.help.spread }}">Borrowing spread over the risk-free rate (bps a year)</label>
+    <input type="number" id="vol_borrow_spread_bps" name="vol_borrow_spread_bps" min="0" max="{{ vol.max_spread }}" step="any" value="{{ st.vol_borrow_spread_bps | num }}" {% if vol.spread_disabled %}disabled{% endif %}>
+    <div class="hint" title="{{ vol.help.estimator }}" style="margin-top:6px">Estimator</div>
+    {% for value, lbl in vol.estimators %}
+    <label class="chk">
+      <input type="radio" name="vol_estimator" value="{{ value }}" {% if st.vol_estimator == value %}checked{% endif %}>
+      <span>{{ lbl }}</span>
+    </label>
+    {% endfor %}
+    {% endif %}
+    <div class="hint">{{ vol.caption }}</div>
 
     <hr class="side-div">
     <h2>Trading Costs</h2>
     <label class="hint" for="trading_cost_bps">bps per trade (0–{{ max_bps }})</label>
-    <input type="number" id="trading_cost_bps" name="trading_cost_bps" min="0" max="{{ max_bps }}" step="5" value="{{ st.trading_cost_bps }}">
+    <input type="number" id="trading_cost_bps" name="trading_cost_bps" min="0" max="{{ max_bps }}" value="{{ st.trading_cost_bps }}">
 
     <hr class="side-div">
     <h2>ESG &amp; GICS Filters</h2>
@@ -119,6 +159,6 @@
     <hr class="side-div">
     <h2>Initial Investment</h2>
     <label class="hint" for="initial_aum">Initial AUM ($)</label>
-    <input type="number" id="initial_aum" name="initial_aum" min="1" max="1000000000" step="100" value="{{ st.initial_aum | int }}">
+    <input type="number" id="initial_aum" name="initial_aum" min="1" max="1000000000" step="any" value="{{ st.initial_aum | num }}">
   </form>
 </aside>

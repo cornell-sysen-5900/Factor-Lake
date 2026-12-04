@@ -22,6 +22,12 @@ from fl_web.run_store import InMemoryRunStore  # noqa: E402
 from fl_web.storage import ReadOnlyS3Store  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _login_off_unless_a_test_turns_it_on(monkeypatch):
+    """A password in the developer's shell must not put a login in front of every test."""
+    monkeypatch.delenv("FACTOR_LAKE_APP_PASSWORD", raising=False)
+
+
 @pytest.fixture
 def sync_app():
     """Creates a FastAPI app whose background worker runs synchronously for deterministic tests."""

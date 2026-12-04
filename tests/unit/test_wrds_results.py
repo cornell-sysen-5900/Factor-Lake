@@ -7,6 +7,7 @@ with only the names that must differ (period for year, the ETFs for Legacy's ind
 Also: holdings and ranked stocks in Legacy's units, reopening a WRDS ID in a new session,
 and Legacy's Results tab unchanged from main.
 """
+import importlib
 import json
 import re
 from pathlib import Path
@@ -524,10 +525,13 @@ def test_legacy_results_tab_renders_exactly_as_on_main(monkeypatch):
     # Calculation visibility is an intentional addition covered by its own AppTests.
     # Keep comparing every pre-existing result metric, table, chart and control.
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'app'))
-    monkeypatch.setattr('components.results_tab.render_calculation_preview', lambda *args, **kwargs: None)
-    monkeypatch.setattr('app.calculation_preview.render_calculation_preview', lambda *args, **kwargs: None)
-    # The isolated Legacy harness reuses this imported module across tests.
-    monkeypatch.setattr('streamlit_app.render_calculation_preview', lambda *args, **kwargs: None)
+    # Import the app's bare modules (the isolated Legacy harness reuses them across tests) before
+    # anything is patched: a module first imported while app.calculation_preview holds the stub would
+    # bind the stub, and keep it after this test, hiding the preview from later tests.
+    for name in ('streamlit_app', 'components.results_tab', 'components.wrds_results'):
+        importlib.import_module(name)
+    for name in ('streamlit_app', 'components.results_tab', 'components.wrds_results', 'app.calculation_preview'):
+        monkeypatch.setattr(f'{name}.render_calculation_preview', lambda *args, **kwargs: None)
     expected = json.loads((FIXTURES / 'legacy_results_render_main.json').read_text(encoding='utf-8'))
     actual = json.loads(json.dumps(legacy_results_snapshot(), sort_keys=True))
     # The changes: the main tab bar's new Compare and Scoreboard tabs, right after Results (and its

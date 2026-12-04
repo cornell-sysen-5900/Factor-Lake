@@ -25,6 +25,10 @@
 {% if compared | length < 2 %}
 <div class="alert info">Provide at least 2 valid run IDs above to display the comparison table.</div>
 {% else %}
+<div class="hint" style="margin-bottom:8px">
+  Green marks the best value in each row: the highest return or ratio and the smallest drawdown.
+  Tied analyses are all green; when every analysis ties, none is.
+</div>
 <div class="card" style="padding:0">
   <div class="scroll-x">
     <table class="dense">
@@ -38,18 +42,42 @@
       </thead>
       <tbody>
         <tr>
-          <td>Data Mode</td>
-          {% for d in compared %}<td>{{ d.record.job.get('data_mode', 'legacy') | upper }}</td>{% endfor %}
+          <td>Data source</td>
+          {% for d in compared %}<td>{{ labels.source_label(d.record.job) }}</td>{% endfor %}
         </tr>
         <tr>
           <td>Frequency</td>
-          {% for d in compared %}<td>{{ d.record.job.get('frequency', 'Annual') }}</td>{% endfor %}
+          {% for d in compared %}<td>{{ labels.frequency_label(d.record.job) }}</td>{% endfor %}
         </tr>
-        {% for idx in range(5) %}
         <tr>
-          <td>{{ compared[0].kpis[idx].label }}</td>
-          {% for d in compared %}
-          <td class="{{ 'pos' if d.kpis[idx].good else 'neg' }}">{{ d.kpis[idx].value }}</td>
+          <td>Factor Combination</td>
+          {% for d in compared %}<td>{{ labels.combination_label(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Hold</td>
+          {% for d in compared %}<td>{{ labels.describe_hold(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Trading Cost</td>
+          {% for d in compared %}<td>{{ labels.describe_trading_cost(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Liquidity Limit</td>
+          {% for d in compared %}<td>{{ labels.describe_liquidity_limit(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Volatility Target</td>
+          {% for d in compared %}<td>{{ labels.compare_vol_target(d.record.job) }}</td>{% endfor %}
+        </tr>
+        <tr>
+          <td>Weighting</td>
+          {% for d in compared %}<td>{{ describe_weighting(d.record.job) }}</td>{% endfor %}
+        </tr>
+        {% for row in metric_rows %}
+        <tr>
+          <td>{{ row.name }}</td>
+          {% for cell in row.cells %}
+          <td class="{{ 'best-cell' if cell.best else '' }}">{{ cell.text }}</td>
           {% endfor %}
         </tr>
         {% endfor %}

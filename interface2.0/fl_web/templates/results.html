@@ -41,15 +41,18 @@
 
 <div class="card">
   <div class="sub">
-    <strong>Mode:</strong> {{ job.get('data_mode', 'legacy') | upper }} |
-    <strong>Frequency:</strong> {{ job.get('frequency', 'Annual') }} |
+    <strong>Data source:</strong> {{ labels.source_label(job) }} |
+    <strong>Frequency:</strong> {{ labels.frequency_label(job) }} |
     <strong>Period:</strong> {{ job.start_year }}–{{ job.end_year }} |
     <strong>Initial AUM:</strong> ${{ '{:,.0f}'.format(job.initial_aum) }} |
-    <strong>Combination:</strong> {{ job.factor_combination }} |
-    <strong>Weighting:</strong> {{ 'Market Cap' if job.use_market_cap_weight else 'Equal' }}
-    {% if job.get('top_n') %} | <strong>Hold:</strong> Top {{ job.top_n }} stocks{% else %} | <strong>Hold:</strong> Top {{ job.top_pct }}%{% endif %}
-    {% if job.get('trading_cost_bps') %} | <strong>Cost:</strong> {{ job.trading_cost_bps }} bps{% endif %}
-    {% if job.get('liquidity_limit') %} | <strong>Liquidity:</strong> Max {{ job.liquidity_limit }}% ADV{% endif %}
+    <strong>Combination:</strong> {{ labels.combination_label(job) }} |
+    <strong>Weighting:</strong> {{ describe_weighting(job) }} |
+    <strong>Hold:</strong> {{ labels.describe_hold(job) }}
+    {% if job.get('gics_filter') or job.get('selected_sectors') %} | <strong>Filter:</strong> {{ labels.describe_filter(job) }}{% endif %}
+    {% if job.get('restrict_fossil_fuels') %} | <strong>Fossil fuels:</strong> Excluded{% endif %}
+    {% if job.get('trading_cost_bps') %} | <strong>Trading cost:</strong> {{ labels.describe_trading_cost(job) }}{% endif %}
+    {% if job.get('liquidity_limit') %} | <strong>Liquidity limit:</strong> {{ labels.describe_liquidity_limit(job) }}{% endif %}
+    {% if job.get('vol_target') %} | <strong>Volatility target:</strong> {{ labels.describe_vol_target(job) }}{% endif %}
   </div>
   <div class="sub" style="margin-top:4px">
     <strong>Factors:</strong>
@@ -139,6 +142,47 @@
   Average cash held due to volume caps: <strong>{{ '{:.2%}'.format(liq.average_cash) }}</strong> ·
   Peak cash: <strong>{{ '{:.2%}'.format(liq.max_cash) }}</strong> ({{ liq.max_cash_date }})
 </div>
+{% endif %}
+
+{% if display.vol_target %}
+{% set vt = display.vol_target %}
+<h2>{{ vt.title }}</h2>
+<div class="kpis">
+  {% for tile in vt.tiles %}
+  <div class="kpi" title="{{ tile.help }}">
+    <small>{{ tile.label }}</small>
+    <b>{{ tile.value }}</b>
+  </div>
+  {% endfor %}
+</div>
+<div class="card" style="padding:0">
+  <div class="scroll-x">
+    <table class="dense">
+      <thead><tr>{% for h in vt.comparison.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in vt.comparison.rows %}
+        <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="card">{{ vt.chart_svg | safe }}</div>
+{% for summary, table in [('Realized volatility by year', vt.yearly), ('Exposure at each rebalance', vt.rebalances)] %}
+<details class="exp">
+  <summary>{{ summary }}</summary>
+  <div class="exp-body scroll-x" style="padding-top:10px">
+    <table class="dense">
+      <thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in table.rows %}
+        <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endfor %}
 {% endif %}
 
 <h2>Top vs Bottom Cohorts</h2>

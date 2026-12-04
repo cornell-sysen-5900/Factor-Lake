@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from app import liquidity_ui
+from app import liquidity_ui, vol_target_ui
 from app.calculation_preview import preview_for_run, render_calculation_preview
 from app.compare_state import FULL_MESSAGE, OPEN_COMPARE_KEY, add_to_comparison, ids_in_comparison
 from app.holdings_table import (
@@ -38,7 +38,7 @@ from src.backtest_service import RESULT_RETENTION_TEXT
 from src.saved_analyses import SavedAnalysisError
 from src.trading_costs import has_trading_costs, job_trading_cost
 from src.wrds_gics import describe_gics_filter
-from src.wrds_jobs import describe_hold
+from src.wrds_jobs import describe_hold, describe_weighting
 from Visualizations.portfolio_growth_plot import plot_portfolio_growth
 from Visualizations.top_bottom_portfolio_plot import plot_top_bottom_percent
 
@@ -419,7 +419,7 @@ def _render_header_captions(run: Dict[str, Any], data_source: Optional[str] = No
         f"{label} ({DIRECTION_LABELS.get(directions.get(col, 'top'), 'Higher is better')})"
         for label, col in zip(run['factor_labels'], run['factors'])
     ])
-    weighting_str = "Market Cap Weighted" if settings.get('use_market_cap_weight') else "Equal Weighted"
+    weighting_str = describe_weighting(settings)
     delisting_labels = {
         "zero_return": "Zero Return",
         "hold_cash": "Hold Cash (risk-free rate)",
@@ -460,6 +460,8 @@ def _render_header_captions(run: Dict[str, Any], data_source: Optional[str] = No
         st.caption(f"**Trading Cost:** {job_trading_cost(settings):g} bps per trade")
     if run.get('data_mode') == 'wrds':           # WRDS runs: the saved liquidity limit (No limit included)
         st.caption(liquidity_ui.results_line(settings))
+        if line := vol_target_ui.results_line(settings):     # and volatility targeting, when it is on
+            st.caption(line)
     compute = run.get('compute')
     if compute:
         how = describe_compute(compute)

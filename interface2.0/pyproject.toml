@@ -31,7 +31,7 @@ include = ["fl_web*"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-exclude = ["build", "infra/cdk.out", ".venv", "infra/.venv"]
+exclude = ["build", "infra/cdk/cdk.out", ".venv", "infra/cdk/.venv"]
 
 [tool.ruff.lint]
 select = ["E", "W", "N", "I", "F"]

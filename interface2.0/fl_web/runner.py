@@ -2,11 +2,13 @@
 Asynchronous run orchestration for Interface 2.0.
 
 Supports:
-1. Serverless self-invoking worker (AWS Lambda + DynamoDB RunStore):
+1. Serverless self-invoking worker (AWS Lambda + a shared RunStore, S3 by default):
    POST /runs -> RunStore.create -> self-invoke (InvocationType="Event") -> 202.
-   Worker calls existing backtest Lambda with RequestResponse and updates stages.
+   Worker calls existing backtest Lambda with RequestResponse. A run is Queued until its
+   worker starts, Running in AWS Lambda while the backtest Lambda works, then Done.
+   When the function's role may not invoke the function itself (an existing role the
+   deploy cannot change), the run is done inside the POST /runs request instead.
 2. Local dev background thread (Uvicorn + InMemoryRunStore).
-3. Fallback `event_s3_poll` mode when DynamoDB or self-invocation is unavailable.
 """
 
 import json
@@ -20,6 +22,11 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
+    STAGE_DONE,
+    STAGE_FAILED,
+    STAGE_QUEUED,
+    STAGE_RUNNING,
+    STAGE_TIMEOUT,
     RunStore,
     check_worker_timeout,
 )
@@ -121,6 +128,21 @@ class BacktestLambdaInvoker:
         except Exception as exc:
             return {"status": "error", "message": f"WRDS preview unavailable: {exc}"}
 
+    def ping(self) -> Dict[str, Any]:
+        """Asks the backtest Lambda for its `ping` answer (no backtest runs). Raises when it cannot be reached."""
+        if not self.function_name:
+            raise BacktestInvocationError("Backtest Lambda is not configured (set FACTOR_LAKE_BACKTEST_LAMBDA).")
+        response = self.client.invoke(
+            FunctionName=self.function_name,
+            InvocationType="RequestResponse",
+            Payload=json.dumps({"action": "ping"}).encode("utf-8"),
+        )
+        raw = response["Payload"].read() if hasattr(response["Payload"], "read") else response["Payload"]
+        payload = json.loads(raw or b"{}")
+        if response.get("FunctionError") or payload.get("status") != "ok":
+            raise BacktestInvocationError(f"Backtest Lambda did not answer the ping: {payload}")
+        return payload
+
     def invoke_event(self, function_name: str, payload: Dict[str, Any]) -> None:
         """Asynchronously invokes a Lambda function (`InvocationType='Event'`)."""
         self.client.invoke(
@@ -150,7 +172,6 @@ class RunCoordinator:
         invoker: BacktestLambdaInvoker,
         self_lambda_name: Optional[str] = None,
         worker_timeout_seconds: float = DEFAULT_WORKER_TIMEOUT_SECONDS,
-        run_mode: Optional[str] = None,
         background_launcher: Optional[Callable[[Callable[[], None]], None]] = None,
     ):
         self.store = store
@@ -161,7 +182,6 @@ class RunCoordinator:
             else os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "").strip()
         )
         self.worker_timeout_seconds = worker_timeout_seconds
-        self.run_mode = (run_mode or os.environ.get("RUN_MODE", "worker")).strip().lower()
         self._background_launcher = background_launcher or _default_thread_launcher
 
     def submit_run(
@@ -175,8 +195,8 @@ class RunCoordinator:
         record = {
             "run_id": run_id,
             "status": "queued",
-            "stage": RUN_STAGES[0],
-            "stage_index": 0,
+            "stage": STAGE_QUEUED,
+            "stage_index": RUN_STAGES.index(STAGE_QUEUED),
             "job": job,
             "name": name.strip()[:100],
             "note": note.strip()[:1000],
@@ -187,32 +207,35 @@ class RunCoordinator:
         }
         self.store.create(run_id, record)
 
-        if self.run_mode == "event_s3_poll" and self.invoker.function_name:
-            self.invoker.invoke_event(self.invoker.function_name, job)
-            self.store.update(run_id, {"status": "running", "stage": RUN_STAGES[0], "mode": "event_s3_poll"})
-        elif self.self_lambda_name:
-            self.invoker.invoke_event(
-                self.self_lambda_name,
-                {"_worker": "run_backtest", "run_id": run_id, "job": job},
-            )
-            self.store.update(run_id, {"status": "running", "stage": RUN_STAGES[0]})
+        if self.self_lambda_name:
+            try:
+                self.invoker.invoke_event(
+                    self.self_lambda_name,
+                    {"_worker": "run_backtest", "run_id": run_id, "job": job},
+                )
+                # Still queued: the worker marks it running when it starts (execute_worker)
+            except Exception as exc:
+                # The role may not invoke this function (a role the deploy could not change).
+                # Do the run inside this request: a function URL waits as long as the Lambda
+                # runs, and the record says how it was dispatched.
+                reason = f"{type(exc).__name__}: {exc}"[:300]
+                self.store.update(run_id, {"dispatch": "inline", "dispatch_error": reason})
+                self.execute_worker(run_id, job)
         else:
             self._background_launcher(lambda: self.execute_worker(run_id, job))
         return run_id
 
     def execute_worker(self, run_id: str, job: Dict[str, Any]) -> Dict[str, Any]:
         """Worker entrypoint: calls existing backtest Lambda with RequestResponse and records stages."""
-        self.store.update(run_id, {"status": "running", "stage": RUN_STAGES[0], "stage_index": 0})
+        self.store.update(run_id, {"status": "running", "stage": STAGE_RUNNING,
+                                   "stage_index": RUN_STAGES.index(STAGE_RUNNING), "started_at": time.time()})
         try:
-            self.store.update(run_id, {"stage": RUN_STAGES[1], "stage_index": 1})
-            self.store.update(run_id, {"stage": RUN_STAGES[2], "stage_index": 2})
             result, info = self.invoker.invoke_job(job)
-            self.store.update(run_id, {"stage": RUN_STAGES[3], "stage_index": 3})
             updated = self.store.update(
                 run_id,
                 {
                     "status": "completed",
-                    "stage": "Complete",
+                    "stage": STAGE_DONE,
                     "stage_index": len(RUN_STAGES),
                     "analysis_id": info.get("hash"),
                     "result": result,
@@ -226,7 +249,7 @@ class RunCoordinator:
                 run_id,
                 {
                     "status": "failed",
-                    "stage": "Error",
+                    "stage": STAGE_FAILED,
                     "error": str(exc),
                 },
             )
@@ -239,7 +262,8 @@ class RunCoordinator:
             return None
         checked = check_worker_timeout(record, self.worker_timeout_seconds)
         if checked.get("status") == "timeout" and record.get("status") != "timeout":
-            self.store.update(run_id, {"status": "timeout", "stage": "Timeout", "error": checked["error"]})
+            self.store.update(run_id, {"status": "timeout", "stage": STAGE_TIMEOUT, "error": checked["error"]})
+            checked = {**checked, "stage": STAGE_TIMEOUT}
         return checked
 
 

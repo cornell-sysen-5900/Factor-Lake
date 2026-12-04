@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AWS CDK entrypoint for Factor-Lake Interface 2.0 (Serverless Lambda + API Gateway + DynamoDB)."""
+"""AWS CDK entrypoint for Factor-Lake Interface 2.0 (one Lambda with a function URL)."""
 
 import os
 

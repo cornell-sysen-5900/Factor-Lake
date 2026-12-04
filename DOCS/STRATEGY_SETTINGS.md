@@ -21,7 +21,8 @@ file. Import does not execute a backtest or fetch market data. If the file has a
 preserves saved runs and their names, notes and results.
 
 New runs support WRDS settings, including factors and directions, years, investment, weighting, factor
-combination, ESG and GICS filters, trading costs, holding size, liquidity limit and rebalancing frequency.
+combination, ESG and GICS filters, trading costs, holding size, liquidity limit, volatility targeting and
+rebalancing frequency.
 WRDS import requires a configured backtest Lambda. Legacy files remain parseable and exportable for reference,
 but the app rejects their import for a new run and disables Use these settings on saved Legacy runs.
 Opening the original Legacy result by ID or share link remains supported.
@@ -45,9 +46,18 @@ WRDS settings with a GICS filter (the sidebar's Filter level) also have `gics_fi
 `sub_industry`) and an empty `selected_sectors`. Older WRDS files, with `selected_sectors`
 only, still import, at the Sector level.
 
+WRDS settings with rank weighting also have `use_rank_weight` (`true`), with `use_market_cap_weight`
+`false`, and at least one factor, even at `top_pct` 100. Files without it, including older ones, import at
+equal or market cap weight.
+
 WRDS settings with a liquidity limit also have `liquidity_limit` (`20`, `10` or `5`: the most a
 position may be, in percent of the stock's daily dollar volume). Files without it, including older
 ones, import at No limit.
+
+WRDS settings with volatility targeting also have `vol_target`
+(`{"target_pct": 15.0, "window_days": 63, "estimator": "sample", "max_leverage": 2.0, "borrow_spread_bps": 50.0}`;
+windows 21, 63, 100, 126 or 252 days, estimator `sample` or `ewma`, cap 1.0, 1.5 or 2.0). It is never combined with
+`liquidity_limit`. Files without it, including older ones, import with volatility targeting off.
 
 This version supports the portfolio percentage and benchmark exposed by the current app
 (default 10% and benchmark index 1). Export and Use these settings are unavailable (with the

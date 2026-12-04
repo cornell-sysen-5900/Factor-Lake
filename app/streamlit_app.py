@@ -30,6 +30,7 @@ import streamlit_config as config
 import streamlit_css as css
 import streamlit_utils as utils
 from analysis_history import BROWSER_ANALYSES_KEY, earlier_analyses, sync_browser_analyses
+from app import rank_weight_ui
 from app.calculation_preview import render_calculation_preview, wrds_analysis_preview
 from app.share_links import consume_share_link
 from app.streamlit_utils import open_saved_analysis
@@ -143,8 +144,10 @@ def _render_wrds_run(user_settings, selected_factor_names, factor_directions) ->
     """WRDS runs only in AWS Lambda, which reads the WRDS data from S3, so there is nothing to load."""
     st.caption("WRDS backtests run in AWS Lambda on the WRDS data in S3. "
                "No market data is loaded in the app.")
-    # Holding 100% of the filter needs no factor
-    needs_factor = not utils.wrds_holds_whole_filter(user_settings)
+    # Holding 100% of the filter needs no factor, unless Rank Weight ranks by them
+    needs_factor = utils.wrds_needs_factor(user_settings)
+    if needs_factor and not selected_factor_names and user_settings.get('use_rank_weight'):
+        st.warning(rank_weight_ui.NEEDS_FACTOR)
     if st.button("Run Portfolio Analysis", type="primary", width="stretch",
                  disabled=not utils.get_backtest_lambda_name() or (needs_factor and not selected_factor_names),
                  key="run_wrds_analysis"):

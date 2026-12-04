@@ -11,7 +11,7 @@ Streamlit app ──inputs──▶ Lambda factor-lake-backtest ──reads─�
                                                                        (+ <hash>.holdings.parquet)
 ```
 
-1. **Inputs only.** Run Portfolio Analysis (and Generate Comparison) sends a small JSON job: factors, directions, rebalancing frequency, years, AUM, weighting, Hold, factor combination, the GICS filter, the fossil fuel filter, the liquidity limit and, above 0 bps, the trading cost (section 10). See `src/wrds_jobs.py`.
+1. **Inputs only.** Run Portfolio Analysis (and Generate Comparison) sends a small JSON job: factors, directions, rebalancing frequency, years, AUM, weighting, Hold, factor combination, the GICS filter, the fossil fuel filter, the liquidity limit, volatility targeting (section 13) and, above 0 bps, the trading cost (section 10). See `src/wrds_jobs.py`.
 2. **One engine, checked against a local run.** Lambda runs `src/wrds_service.py` and the vectorized engine `src/wrds_engine.py`. After each deploy, `scripts/check_backtest_lambda.py` runs the same job locally on the S3 data and compares every number (section 4).
 3. **Cached by hash.** The result is saved under a SHA-256 hash of the inputs, the data version (the S3 ETags of the WRDS files) and the backtest code version (a hash of the engine's source files). Republishing the data or deploying new backtest code gives fresh results.
 4. **Repeats are instant.** When a result with that hash exists, Lambda returns it without rerunning the backtest. Results are shared, so a run by any user is cached for everyone.
@@ -84,7 +84,7 @@ The app's AWS key also needs `lambda:InvokeFunction` on that function. The sideb
 uv run python scripts/check_backtest_lambda.py
 ```
 
-It checks one quarterly WRDS backtest (2002-2026, the whole data, two factors) end to end, at 0 bps and again at 25 bps. The function must read the WRDS folder the code expects (its `FACTOR_LAKE_WRDS_DIR`). The Lambda's result must match the same job run locally on the WRDS data in S3. The newest rebalance date's holdings, read from the Lambda's holdings file the way the app reads them (two ranged GETs), must match the local holdings of that date. A second Lambda call must come from the cache, unchanged. Each 25 bps run must also come back with its trading cost fields and a lower final value than the same job at 0 bps; the check prints its average turnover, total cost and annual cost drag.
+It checks one quarterly WRDS backtest (2002-2026, the whole data, two factors) end to end, at 0 bps and again at 25 bps. The function must read the WRDS folder the code expects (its `FACTOR_LAKE_WRDS_DIR`). The Lambda's result must match the same job run locally on the WRDS data in S3. The newest rebalance date's holdings, read from the Lambda's holdings file the way the app reads them (two ranged GETs), must match the local holdings of that date. A second Lambda call must come from the cache, unchanged. Each 25 bps run must also come back with its trading cost fields and a lower final value than the same job at 0 bps; the check prints its average turnover, total cost and annual cost drag. Last, the same backtest with volatility targeting at the default settings is checked the same way, and the check prints its realized volatility against the target and its exposure range. Until `returns_daily.parquet` is in the WRDS folder, that part prints **SKIPPED** and does not fail (section 13).
 
 The Lambda uses the same library versions but runs on Linux x86, so numbers may differ in the last binary digit. The check allows a relative difference of 1e-9 and prints the largest difference it found. It also runs the Legacy samples that keep older saved runs reproducible ([Older saved runs](#older-saved-runs-legacy)). `--skip-wrds` leaves the WRDS part out.
 
@@ -133,6 +133,7 @@ Demo (about 2 minutes, after the steps in section 5):
 | `The backtest Lambda failed: Task timed out` | Raise `--timeout` (up to 900 seconds) and redeploy |
 | `... Runtime.OutOfMemory` | Raise `--memory` and redeploy |
 | `The backtest Lambda could not run this backtest: ...` | The backtest itself failed; the message is the engine's error |
+| `Volatility targeting needs wrds_YYYY_MM/returns_daily.parquet, which is not in S3` | Build and upload it (section 13); other runs still work |
 
 ## 8. Cost
 
@@ -140,7 +141,7 @@ Each uncached backtest is one Lambda invocation of a few seconds. A cold start a
 
 ## 9. WRDS mode
 
-WRDS backtests (see the user guide, section 15, and `DOCS/WRDS_MODE_DESIGN.md`) are the only kind the app runs. Every job it sends has `data_mode: "wrds"` and goes to `src/wrds_service.py`.
+WRDS backtests (see the [user guide](FACTOR_LAKE_USER_GUIDE.md) and `DOCS/WRDS_MODE_DESIGN.md`) are the only kind the app runs. Every job it sends has `data_mode: "wrds"` and goes to `src/wrds_service.py`.
 
 - **Data.** The function reads three files under `factor-lake-data/wrds_2026_11/` (`factor_panel_monthly`, `returns_monthly`, `market_monthly`; the panel runs from 2002-07), only the columns it needs, once per container. The folder is set by the function's `FACTOR_LAKE_WRDS_DIR` variable (the deploy script's `--wrds-dir`, which defaults to `DEFAULT_WRDS_DIR` in `src/wrds_data.py`, as CI deploys it). A new WRDS pull goes into a new folder; the previous one, `wrds_2026_10/`, stays for rollback (set `DEFAULT_WRDS_DIR` back and merge).
 - **Cache.** The key hashes the job, the S3 ETags of the three files and a WRDS code version. Legacy keeps its own code version, so WRDS changes never recompute Legacy results.
@@ -224,7 +225,7 @@ Saved results and WRDS holdings both live under `factor-lake-data/backtest-resul
 
 ## 10. Trading costs
 
-Both job types take an optional **`trading_cost_bps`**: the cost of every buy and sell in basis points of its value, a number from 0 to 500 (anything else is refused with a readable error). The engines charge it on each rebalance's turnover; see the user guide, section 16, and `src/trading_costs.py`.
+Both job types take an optional **`trading_cost_bps`**: the cost of every buy and sell in basis points of its value, a number from 0 to 500 (anything else is refused with a readable error). The engines charge it on each rebalance's turnover; see [Trading costs](FACTOR_LAKE_USER_GUIDE.md#trading-costs) in the user guide and `src/trading_costs.py`.
 
 ```json
 {"kind": "backtest", "data_mode": "wrds", "factors": ["f_roe", "mom_12_1"], "...": "...", "trading_cost_bps": 25.0}
@@ -267,7 +268,7 @@ Deployed to `sysen5900-factor-lake-backtest-dev` with `--leave-lifecycle-rules` 
 
 ## 11. Scoreboard scores
 
-The Scoreboard tab (user guide, section 18) ranks every saved analysis without downloading any. When the Lambda saves an analysis (`kind` `backtest`, Legacy or WRDS), it adds its **scores** to the result's S3 metadata, next to `kind` and `summary` (`src/analysis_scores.py`). For example (numbers rounded):
+The Scoreboard tab ([user guide](FACTOR_LAKE_USER_GUIDE.md#6-scoreboard), section 6) ranks every saved analysis without downloading any. When the Lambda saves an analysis (`kind` `backtest`, Legacy or WRDS), it adds its **scores** to the result's S3 metadata, next to `kind` and `summary` (`src/analysis_scores.py`). For example (numbers rounded):
 
 ```json
 {"v":1,"mode":"legacy","frequency":"Annual","combination":"mixing","start_year":2002,"end_year":2024,
@@ -310,3 +311,30 @@ uv run python scripts/delete_old_results.py --apply    # delete
 - **Keys.** It uses the repository secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the deploy's), which need `s3:ListBucket` on the prefix and `s3:GetObject` and `s3:DeleteObject` on `backtest-results/`.
 - **Scheduled runs** use the workflow file on `main`, and GitHub pauses schedules in a repository with no activity for 60 days.
 - **The deploy** (section 2) no longer needs an admin for expiry. It only warns if a bucket lifecycle rule would delete saved results before 1 year.
+
+## 13. Volatility targeting
+
+A backtest job with volatility targeting has a **`vol_target`** field (`src/wrds_vol_target.py`; the method is in [WRDS mode: design, section 2.5](WRDS_MODE_DESIGN.md#25-volatility-targeting)):
+
+```json
+{"kind": "backtest", "data_mode": "wrds", "...": "...",
+ "vol_target": {"target_pct": 15.0, "window_days": 63, "estimator": "sample", "max_leverage": 2.0, "borrow_spread_bps": 50.0}}
+```
+
+- **Only when on.** Jobs without it keep their shape and cache key. It is for backtests only and never with `liquidity_limit`; anything else is refused with a readable error.
+- **Daily returns.** These jobs read the WRDS folder's `returns_daily.parquet` (83 MB for `wrds_2026_11`: 20.4M rows, 7,157 stocks, 2001-06-01 to 2026-09-30). The function loads it once per container (about 180 MB in memory as a days x stocks matrix) the first time such a job needs it; other jobs never load it.
+- **Cache key.** Their data version adds the file's ETag (`|returns_daily.parquet:<etag>`), so republishing it recomputes only these jobs.
+- **Results** add `vol_target` (the estimate and exposure at each rebalance, realized volatility against the target, and the same strategy without targeting), and the holdings Parquet adds `exposure`.
+- **Summaries** end with e.g. "| Vol target 15% (63-day sample, max 2.0x)".
+
+Build and upload the file once per WRDS folder, before vol-target runs can work in the Lambda (the AWS keys come from `.streamlit/secrets.toml`, or else `.env`):
+
+```bash
+uv run python scripts/build_daily_returns.py
+```
+
+```bash
+uv run python scripts/build_daily_returns.py --upload
+```
+
+The first command is a dry run: it builds the file from the folder's `prices_daily/` and prints its size, without uploading. The script only ever adds this one file, never replaces it, and checks the upload by size and ETag. Until it is uploaded, a vol-target run gets the readable error in section 7 and every other run works as before.

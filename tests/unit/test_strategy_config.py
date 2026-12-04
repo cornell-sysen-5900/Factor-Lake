@@ -84,7 +84,11 @@ def test_invalid_settings(field, value):
 
 
 @pytest.mark.parametrize('raw', [b'not json', b'\xff', b'{}', b'[]', b' ' * (cfg.MAX_FILE_BYTES + 1),
-                              b'{"name":"a","name":"b"}', b'[' * 2000])
+                              b'{"name":"a","name":"b"}', b'[' * 2000],
+                         # short names: pytest puts the test id in an environment variable, and an id
+                         # made from the oversized inputs is longer than Windows allows
+                         ids=['not-json', 'not-utf8', 'empty-object', 'list', 'too-large', 'duplicate-key',
+                              'nested-too-deep'])
 def test_bad_files(raw):
     with pytest.raises(ValueError):
         cfg.loads(raw)

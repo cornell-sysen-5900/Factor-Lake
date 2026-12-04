@@ -6,7 +6,7 @@
      {% endif %}>
   <div class="top">
     <strong>Run {{ run.run_id }} — {{ run.status | upper }}</strong>
-    <span class="hint">Stage: {{ run.stage }}</span>
+    <span class="hint">{{ run.stage }}{% if run.status in ('queued', 'running') %} · {{ elapsed }} s{% endif %}</span>
   </div>
 
   <div class="stages">
@@ -30,7 +30,12 @@
   <div class="alert ok" style="margin-top:8px">
     Run complete. <a href="{{ url('/results?run_id=' ~ run.run_id) }}">Open Results</a>
   </div>
-  {% elif run.status in ('queued', 'running') %}
-  <div class="hint">Polling every 2 seconds until backtest completes…</div>
+  {% elif run.status == 'queued' %}
+  <div class="hint">Waiting for the worker to start. Checking every 2 seconds.</div>
+  {% else %}
+  <div class="hint">
+    The backtest is running in AWS Lambda, which reports no progress until it finishes.
+    Checking every 2 seconds.
+  </div>
   {% endif %}
 </div>

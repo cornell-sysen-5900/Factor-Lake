@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block title %}Factor-Lake Interface 2.0{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="{{ url('/static/favicon.svg') }}">
 <link rel="stylesheet" href="{{ url('/static/theme.css') }}">
 <script>
   (function() {
@@ -24,7 +25,9 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
 </head>
-<body>
+{# hx-sync: htmx sends one request at a time. The settings travel in a cookie, so a request
+   must see the cookie the one before it wrote (two quick clicks must not lose the first). #}
+<body hx-sync="this:queue all">
 <div class="status">
   <span>FACTOR-LAKE 2.0</span>
   <span>MODE: WRDS (LAMBDA)</span>
@@ -39,9 +42,16 @@
         <h1>Factor-Lake Portfolio Analysis</h1>
         <div class="sub">WRDS point-in-time backtests · Saved Legacy analyses remain viewable by ID</div>
       </div>
-      <div class="seg" role="group" aria-label="Skin">
-        <button type="button" data-skin-btn="modern" onclick="setSkin('modern')">Modern</button>
-        <button type="button" data-skin-btn="terminal" onclick="setSkin('terminal')" class="on">Terminal</button>
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="seg" role="group" aria-label="Skin">
+          <button type="button" data-skin-btn="modern" onclick="setSkin('modern')">Modern</button>
+          <button type="button" data-skin-btn="terminal" onclick="setSkin('terminal')" class="on">Terminal</button>
+        </div>
+        {% if login_on %}
+        <form method="post" action="{{ url('/logout') }}">
+          <button type="submit" class="btn sm">Sign out</button>
+        </form>
+        {% endif %}
       </div>
     </div>
 

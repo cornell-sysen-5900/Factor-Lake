@@ -23,6 +23,7 @@ from src.wrds_engine import (
 )
 from src.wrds_gics import describe_gics_filter, job_gics_filter, level_label, level_names
 from src.wrds_liquidity import LIQUIDITY_COLUMN, describe_liquidity_limit, job_liquidity_limit
+from src.wrds_vol_target import job_vol_target
 
 
 def build_calculation_preview(settings: Dict[str, Any], factors: List[str],
@@ -196,9 +197,18 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
     else:
         top, whole_date = f"max(1, floor(n * {pct:g} / 100))", ""
     integrating = job["factor_combination"] == "integrating"
-    if whole:
+    rank_weighted = bool(job.get("use_rank_weight"))
+    if whole and rank_weighted and not integrating:
+        sleeves = " + ".join(f"Sleeve[{job['factor_labels'].get(c, c)}]" for c in factors)
         lines += ["Top 100%: H(t) = U(t), every stock in the filter, with or without a score  "
-                  "[the factors do not change the holdings]",
+                  "[the factors do not change the holdings; with Rank Weight they set the weights]",
+                  f"Mixing: Portfolio(t) = ({sleeves or '[select at least one factor]'}); each sleeve holds U(t), "
+                  f"ranked by its own z_k, with V(t) / {k or 'K'}",
+                  f"W_i(t) = sum over the sleeves k of w_ik / {k or 'K'}"]
+    elif whole:
+        lines += ["Top 100%: H(t) = U(t), every stock in the filter, with or without a score  "
+                  + ("[the factors do not change the holdings; with Rank Weight they set the weights]"
+                     if rank_weighted else "[the factors do not change the holdings]"),
                   "W_i(t) = w_i  [one portfolio with all of V(t)]"]
     elif top_n is not None and not integrating:
         order = ", ".join(job["factor_labels"].get(c, c) for c in factors) or "[select at least one factor]"
@@ -221,6 +231,21 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
     if job["use_market_cap_weight"]:
         lines.append("Market Cap Weight: w_i = mkt_cap_musd_i(t) / sum(mkt_cap_musd_j(t) for j in H)")
         weight_step = f"{within}, weight by market capitalization at t (mkt_cap_musd)."
+    elif job.get("use_rank_weight"):
+        turns = top_n is not None and not integrating
+        rank_of = ("rank_i = the turn that picked i, not its rank by z_k (each sleeve's first pick shares "
+                   "rank 1)" if turns else
+                   "rank_i = 1 for the best score in H, ..., n for the last; ties by lower permno")
+        lines += [f"Rank Weight: {rank_of}  [the holdings' Weight Rank]; points_i = n - rank_i + 1, "
+                  "n = the last rank"
+                  + ("; a stock held without a score gets 1" if whole else ""),
+                  "w_i = points_i / sum(points_j for j in H)  [the best stock gets n points, the last 1]"]
+        weight_step = (f"{within}, give more money to the stocks ranked higher: the best of n gets n points, "
+                       "the next n − 1, down to 1 for the last, and each weight is its points over the total."
+                       + (" The sleeves take turns, so a stock's weight goes by the turn that picked it (its "
+                          "Weight Rank in the holdings), not by its rank in its factor: the stocks picked in the "
+                          "same turn share a rank and get the same weight." if turns else "")
+                       + (" A stock held without a score gets 1 point, like the last." if whole else ""))
     else:
         lines.append("Equal Weight: w_i = 1 / |H|")
         weight_step = f"{within}, give every stock the same weight."
@@ -238,6 +263,15 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
                   "R_net(t') = R(t') - c(t) * (1 + R(t')); V(t') = V(t) * (1 + R_net(t'))"]
     else:
         lines.append("V(t') = V(t) * (1 + R(t'))")
+    vt = job_vol_target(job.get("vol_target"))
+    if vt:
+        estimator = ("EWMA (decay 0.94) of" if vt["estimator"] == "ewma" else "sample std of")
+        lines += [f"sigma(t) = {estimator} sum(W_i(t) * r_i,d) over the last {vt['window_days']} trading days to t, "
+                  "x sqrt(252)  [daily returns; a stock without a return that day moves like the rest]",
+                  f"k(t) = min({vt['target_pct']:g}% / sigma(t), {vt['max_leverage']:.1f})  "
+                  "[no estimate: k = 1]",
+                  "R_vt(t') = k(t) * R(t') + (1 - k(t)) * C(t')  [C: cash at rf; for k > 1 a loan at rf + "
+                  f"{vt['borrow_spread_bps']:g} bps a year]"]
     lines += [f"V({months[0]}) = ${aum:,.2f}",
               f"Benchmark = {BENCHMARK_LABELS['benchmark']}; also {BENCHMARK_LABELS['growth']} and "
               f"{BENCHMARK_LABELS['value']}, over the same periods",
@@ -256,7 +290,7 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
          f"Within each date: non-numbers become missing; cap the values at the {low:g}% and {100 - low:g}% "
          "quantiles; negate when lower is better; subtract the mean and divide by the standard deviation "
          "(ddof=1). A date whose values do not vary is only centered."),
-        _selection_step(pct, top_n, integrating),
+        _selection_step(pct, top_n, integrating, rank_weighted),
         ("Allocate capital", weight_step),
         *([liquidity_step] if liquidity_step else []),
         ("Hold to the next rebalance",
@@ -268,6 +302,15 @@ def build_wrds_calculation_preview(job: Dict[str, Any]) -> Dict[str, Any]:
     ]
     if whole and not factors:          # a run holding the whole filter without factors scores nothing
         steps = [s for s in steps if s[0] != "Normalize each selected factor"]
+    if vt:
+        how = 'EWMA, recent days weighing most' if vt['estimator'] == 'ewma' else 'sample standard deviation'
+        steps.append(("Target the volatility",
+                      f"At each rebalance, estimate the new portfolio's annual volatility from its stocks' daily "
+                      f"returns over the last {vt['window_days']} trading days up to t ({how}). Put k = target / "
+                      "estimate of the portfolio's value in the stocks, with their weights "
+                      f"unchanged, and at most {vt['max_leverage']:.1f}x. The rest earns the risk-free rate as "
+                      f"cash, or above 1.0x is borrowed at the risk-free rate plus {vt['borrow_spread_bps']:g} bps "
+                      "a year. k is held until the next rebalance; only returns known at t are used."))
     if cost_bps > 0:
         steps.append(("Apply trading costs",
                       f"At each rebalance, charge {cost_bps:g} bps on the turnover: the sum of |target weight − "
@@ -287,8 +330,15 @@ def _stocks(n: int, kind: str = '') -> str:
     return f"{n} {kind}stock{'' if n == 1 else 's'}"
 
 
-def _selection_step(pct: Optional[float], top_n: Optional[int], integrating: bool) -> Tuple[str, str]:
+def _selection_step(pct: Optional[float], top_n: Optional[int], integrating: bool,
+                    rank_weighted: bool = False) -> Tuple[str, str]:
     """The WRDS preview's selection step for the top pct% or the top top_n (src/wrds_engine.hold_rule)."""
+    if pct == 100 and rank_weighted:
+        return ("Select stocks",
+                "Hold every stock in the filtered universe at each date (Top 100%), with or without a score. "
+                "The factors do not change which stocks are held, but with Rank Weight they rank them and so "
+                "set their weights" + ("." if integrating else ": each factor's sleeve ranks every stock by its "
+                                       "own z-score, with an equal share of the money."))
     if pct == 100:
         return ("Select stocks",
                 "Hold every stock in the filtered universe at each date (Top 100%), with or without a score: "
@@ -331,10 +381,10 @@ def wrds_analysis_preview(settings: Dict[str, Any], factor_names: List[str],
     Before any factor is added, the same job without factors.
     """
     # Imported here: app.streamlit_utils imports this module (a circular import at the top)
-    from app.streamlit_utils import wrds_holds_whole_filter, wrds_job_for_inputs  # noqa: PLC0415
+    from app.streamlit_utils import wrds_job_for_inputs, wrds_needs_factor  # noqa: PLC0415
     names = [f for f in factor_names if f in WRDS_FACTOR_METADATA]
     try:
-        if names or wrds_holds_whole_filter(settings):      # at 100% the job needs no factor
+        if names or not wrds_needs_factor(settings):     # at 100% the job needs no factor, unless rank weighted
             return build_wrds_calculation_preview(wrds_job_for_inputs(settings, names, directions))
         job = wrds_job_for_inputs(settings, [next(iter(WRDS_FACTOR_METADATA))], {})
         return build_wrds_calculation_preview({**job, "factors": [], "factor_directions": {}, "factor_labels": {}})

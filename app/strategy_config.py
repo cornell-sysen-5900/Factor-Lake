@@ -7,29 +7,39 @@ filter of the sidebar's Filter level; with it, selected_sectors is []. Files wit
 
 WRDS settings have the sidebar's Hold choice only when it is not the top 10%: top_pct (a
 whole percent, 1 to 100) or top_n (a whole number of stocks from 1), never both. Files
-without them (older ones too) hold the top 10%. At top_pct 100 a file may have no factors.
+without them (older ones too) hold the top 10%. At top_pct 100 a file may have no factors,
+unless it is rank weighted.
 
 WRDS settings have liquidity_limit (20, 10 or 5: the most a position may be, in percent of
 the stock's daily dollar volume; src/wrds_liquidity.py) only when a limit is set. Files
 without it (older ones too) open at No limit.
+
+WRDS settings have use_rank_weight (true) only for rank weighting, with use_market_cap_weight
+false; files without it (older ones too) are equal or market cap weighted.
+
+WRDS settings have vol_target (src/wrds_vol_target.job_vol_target: target_pct, window_days,
+estimator, max_leverage, borrow_spread_bps) only when volatility targeting is on, never with
+liquidity_limit. Files without it (older ones too) open with it off.
 """
 import json
 import math
 from copy import deepcopy
 
 from app import streamlit_config as config
+from app import vol_target_ui
 from src.trading_costs import MAX_TRADING_COST_BPS
 from src.wrds_calendar import FIRST_YEAR, LAST_YEAR
 from src.wrds_factors import WRDS_SECTORS
 from src.wrds_gics import GICS_LEVELS, level_names, parent_code, validate_gics_filter
 from src.wrds_liquidity import job_liquidity_limit, limit_label
+from src.wrds_vol_target import job_vol_target
 
 MAX_FILE_BYTES = 64 * 1024
 COMMON = {'start_year', 'end_year', 'initial_aum', 'restrict_fossil_fuels',
           'use_market_cap_weight', 'factor_combination', 'selected_sectors',
           'sector_filter_enabled', 'trading_cost_bps'}
 # WRDS settings that are there only when set
-WRDS_OPTIONAL = {'gics_filter', 'top_pct', 'top_n', 'liquidity_limit'}
+WRDS_OPTIONAL = {'gics_filter', 'top_pct', 'top_n', 'liquidity_limit', 'use_rank_weight', 'vol_target'}
 # Sidebar widget of the WRDS liquidity limit (app/liquidity_ui.LIQUIDITY_KEY)
 LIQUIDITY_INPUT = 'wrds_liquidity_limit_input'
 # The WRDS Hold choice's sidebar widgets (app/components/sidebar.py): the choice, and the
@@ -117,12 +127,23 @@ def validate(document):
         except ValueError as exc:
             raise ValueError(f'Invalid liquidity limit: {exc}') from exc
         require(limit is not None, 'Leave liquidity_limit out when there is no liquidity limit.')
+    if 'vol_target' in s:
+        try:
+            vol_target = job_vol_target(s['vol_target'])
+        except ValueError as exc:
+            raise ValueError(f'Invalid volatility targeting: {exc}') from exc
+        require(vol_target is not None, 'Leave vol_target out when volatility targeting is off.')
+        require('liquidity_limit' not in s, 'Volatility targeting and a liquidity limit cannot be combined yet.')
+    if 'use_rank_weight' in s:
+        require(s['use_rank_weight'] is True, 'use_rank_weight must be true, or left out.')
+        require(not s['use_market_cap_weight'], 'Choose one weighting: market cap or rank, not both.')
     factors = document['factors']
     columns = {m['column'] for m in catalog(mode).values()}
-    # Holding every stock in the filter (WRDS at 100%) needs no factor
+    # Holding every stock in the filter (WRDS at 100%) needs no factor, unless rank weighted (below)
     least = 0 if mode == 'wrds' and s.get('top_pct') == 100 else 1
     require(isinstance(factors, list) and least <= len(factors) <= len(columns),
             'Select at least one supported factor.')
+    require(not (s.get('use_rank_weight') and not factors), 'Rank weighting needs at least one factor.')
     seen = set()
     for f in factors:
         require(isinstance(f, dict) and set(f) == {'column', 'direction'}, 'Each factor needs column and direction.')
@@ -167,6 +188,10 @@ def build(settings, factors, directions, name='', note='', mode=None):
         s['top_pct'] = int(settings['top_pct']) if float(settings['top_pct']).is_integer() else settings['top_pct']
     if mode == 'wrds' and settings.get('liquidity_limit') is not None:
         s['liquidity_limit'] = int(settings['liquidity_limit'])
+    if mode == 'wrds' and settings.get('use_rank_weight'):
+        s['use_rank_weight'] = True
+    if mode == 'wrds' and settings.get('vol_target') is not None:
+        s['vol_target'] = job_vol_target(settings['vol_target'])
     s.setdefault('trading_cost_bps', 0)
     s.setdefault('sector_filter_enabled', bool(s.get('selected_sectors')))
     if not s['sector_filter_enabled']:
@@ -202,7 +227,8 @@ def widget_values(document):
     s, mode = d['settings'], d['data_mode']
     values = {'data_mode_input': 'WRDS' if mode == 'wrds' else 'Legacy',
               'restrict_fossil_fuels_input': s['restrict_fossil_fuels'],
-              'weighting_method_input': 'Market Cap Weight' if s['use_market_cap_weight'] else 'Equal Weight',
+              'weighting_method_input': ('Rank Weight' if s.get('use_rank_weight') else
+                                         'Market Cap Weight' if s['use_market_cap_weight'] else 'Equal Weight'),
               'factor_combination_input': s['factor_combination'].title(),
               'sector_filter_enabled_input': s['sector_filter_enabled'],
               'initial_aum_input': float(s['initial_aum']),
@@ -223,6 +249,8 @@ def widget_values(document):
         values[TOP_N_INPUT] = int(s.get('top_n', DEFAULT_TOP_N))
         # The liquidity limit: a file without one (older files too) has no limit
         values[LIQUIDITY_INPUT] = limit_label(s.get('liquidity_limit'))
+        # Volatility targeting: a file without it (older files too) has it off
+        values.update(vol_target_ui.widget_values(s.get('vol_target')))
     else:
         values['delisting_strategy_input'] = {
             'zero_return': 'Zero Return', 'hold_cash': 'Hold Cash', 'reinvest': 'Reinvest',

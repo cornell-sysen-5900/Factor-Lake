@@ -60,7 +60,7 @@ Secrets and variables live under Settings → Secrets and variables → Actions.
 ## What a merge to `main` does
 
 1. Streamlit Community Cloud redeploys the app.
-2. If the merge changed code the Lambda runs, **Deploy Backtest Lambda** redeploys the function, so the Lambda never runs older code than the app. A redeploy keeps the [preview gate](WRDS_DATA_PREVIEW.md#preparation-and-release) as it is.
+2. If the merge changed code the Lambda runs, **Deploy Backtest Lambda** redeploys the function, so the Lambda never runs older code than the app. A redeploy keeps the [preview gate](WRDS_DATA_PREVIEW_ADMIN.md#the-gate) as it is.
 3. **Deploy MkDocs to GitHub Pages** republishes the docs.
 
 ## Legacy fallback

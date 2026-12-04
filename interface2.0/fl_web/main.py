@@ -4,67 +4,87 @@ Server-rendered Jinja2 + HTMX 2.0.4 fragments, server-side SVG charts,
 Terminal & Modern CSS variable skins, and `/prod` stage root_path support.
 """
 
+import asyncio
 import html
 import math
 import os
-import uuid
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fl_web import catalog, svg_charts
+from fl_web import catalog, compare, labels, login, scoreboard, svg_charts, ui_state, vol_target
 from fl_web.run_store import (
     DEFAULT_WORKER_TIMEOUT_SECONDS,
     RUN_STAGES,
-    DynamoDBRunStore,
-    InMemoryRunStore,
     RunStore,
+    build_run_store,
 )
 from fl_web.runner import BacktestLambdaInvoker, RunCoordinator
-from fl_web.storage import ReadOnlyS3Store, SavedAnalysisNotFoundError
+from fl_web.storage import ANALYSIS_ID_RE, ReadOnlyS3Store, SavedAnalysisListError, SavedAnalysisNotFoundError
 from fl_web.strategy_io import export_strategy_json, import_strategy_json
-from fl_web.validation import ValidationError, holds_whole_filter, validate_and_build_wrds_job
+from fl_web.validation import (
+    ValidationError,
+    build_job_from_request,
+    holds_whole_filter,
+    validate_and_build_wrds_job,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
-MAX_SESSIONS = 256
+# The Data Viewer's own release gate, as in the Streamlit app (src/wrds_preview.py): sample
+# rows are shown only when this is "true" here AND the backtest Lambda's flag is on.
+PREVIEW_APPROVAL_ENV = "FACTOR_LAKE_WRDS_PREVIEW_APPROVED"
+PREVIEW_DISABLED_MESSAGE = "WRDS sample rows aren't available yet."
 
 
-def _default_ui_state() -> Dict[str, Any]:
-    return {
-        "frequency": catalog.WRDS_DEFAULT_FREQUENCY,
-        "start_year": catalog.WRDS_FIRST_YEAR,
-        "end_year": catalog.WRDS_LAST_YEAR,
-        "initial_aum": 1000.0,
-        "use_market_cap_weight": False,
-        "factor_combination": "mixing",
-        "restrict_fossil_fuels": False,
-        "sector_filter_enabled": False,
-        "gics_level": "sector",
-        "gics_codes": [],
-        "hold_mode": "pct",  # "pct" | "count"
-        "top_pct": catalog.DEFAULT_TOP_PCT,
-        "top_n": catalog.DEFAULT_TOP_N,
-        "liquidity_limit": None,
-        "trading_cost_bps": 0,
-        "selected_factors": {},  # {label: 'top' | 'bottom'}
-        "next_run_name": "",
-        "next_run_note": "",
-        "saved_run_ids": [],  # newest first, max 5
-        "opened_saved": {},  # {analysis_id: saved_doc}
-        "compare_ids": ["", ""],
-    }
+def preview_approved() -> bool:
+    """True only when this app's own preview flag is "true". Off by default."""
+    return os.environ.get(PREVIEW_APPROVAL_ENV, "").strip().lower() == "true"
 
 
-def _build_run_store() -> RunStore:
-    table = os.environ.get("RUNS_TABLE_NAME", "").strip()
-    if table:
-        return DynamoDBRunStore(table_name=table, region=os.environ.get("AWS_DEFAULT_REGION", "us-east-1"))
-    return InMemoryRunStore()
+class UserSession:
+    """
+    One request's view of the user's settings: the state read from the cookie (fl_web/ui_state.py)
+    and the cookie value it came from, so the response writes the cookie back only when a
+    handler changed the state. Nothing about a user is kept in the server's memory.
+    """
+
+    __slots__ = ("state", "sent", "secure")
+
+    def __init__(self, state: Dict[str, Any], sent: Optional[str], secure: bool):
+        self.state = state
+        self.sent = sent
+        self.secure = secure
+
+
+class StagePathMiddleware:
+    """
+    Makes the request path include the stage prefix before routing.
+
+    API Gateway sends a REST proxy request's path without the stage ("/static/theme.css")
+    while the app's root_path is the stage ("/prod"). Routes still match, but a mounted
+    app (the static files) then looks for "static/theme.css" inside its own folder and
+    answers 404, so the deployed pages had no stylesheet. With the prefix in the path, as
+    ASGI expects, routes and mounts both resolve.
+    """
+
+    def __init__(self, app: Any, root_path: str):
+        self.app = app
+        self.root_path = root_path
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and self.root_path:
+            path = scope.get("path", "")
+            if path != self.root_path and not path.startswith(self.root_path + "/"):
+                scope = {**scope, "path": self.root_path + path}
+                if scope.get("raw_path") is not None:
+                    scope["raw_path"] = self.root_path.encode() + scope["raw_path"]
+        await self.app(scope, receive, send)
 
 
 def create_app(
@@ -76,8 +96,12 @@ def create_app(
     worker_timeout_seconds: float = DEFAULT_WORKER_TIMEOUT_SECONDS,
     self_lambda_name: Optional[str] = None,
     background_launcher: Optional[Any] = None,
+    login_gate: Optional[login.LoginGate] = None,
 ) -> FastAPI:
-    """Factory creating the FastAPI app with injectable dependencies for tests and AWS."""
+    """
+    Factory creating the FastAPI app with injectable dependencies for tests and AWS.
+    The shared-password login is on when `login_gate` is given or FACTOR_LAKE_APP_PASSWORD is set.
+    """
     effective_root = (
         root_path if root_path is not None else os.environ.get("ROOT_PATH", "")
     ).rstrip("/")
@@ -87,10 +111,13 @@ def create_app(
         version="2.0.0",
         root_path=effective_root,
     )
+    app.add_middleware(StagePathMiddleware, root_path=effective_root)
+    gate = login_gate or login.gate_from_env()
+    app.add_middleware(login.LoginMiddleware, gate=gate, root_path=effective_root)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-    run_store = store or _build_run_store()
+    run_store = store or build_run_store()
     lambda_invoker = invoker or BacktestLambdaInvoker()
     readonly_s3 = s3_store or ReadOnlyS3Store()
     coordinator = RunCoordinator(
@@ -101,20 +128,30 @@ def create_app(
         background_launcher=background_launcher,
     )
 
-    sessions: Dict[str, Dict[str, Any]] = {}
+    state_key = ui_state.signing_key(gate)
 
     app.state.root_path = effective_root
     app.state.store = run_store
     app.state.invoker = lambda_invoker
     app.state.s3_store = readonly_s3
     app.state.coordinator = coordinator
-    app.state.sessions = sessions
+    app.state.login_on = gate is not None
 
     def url(path: str) -> str:
         clean = path if path.startswith("/") else f"/{path}"
         return f"{effective_root}{clean}" if effective_root else clean
 
     templates.env.globals["url"] = url
+
+    def num(value: Any) -> str:
+        """A number as an input's value: 1000 for 1000.0, 12.5 for 12.5 (never 1e+06)."""
+        number = float(value)
+        return str(int(number)) if number.is_integer() else repr(number)
+
+    templates.env.filters["num"] = num
+    templates.env.globals["describe_weighting"] = labels.describe_weighting
+    templates.env.globals["labels"] = labels
+    templates.env.globals["login_on"] = gate is not None
 
     def get_skin(request: Request) -> str:
         q = request.query_params.get("skin")
@@ -123,18 +160,23 @@ def create_app(
         c = request.cookies.get("fl_skin")
         return c if c in ("modern", "terminal") else "terminal"
 
-    def get_session(request: Request) -> Tuple[str, Dict[str, Any]]:
-        sid = request.cookies.get("fl_sid")
-        if sid and sid in sessions:
-            return sid, sessions[sid]
-        new_sid = sid or uuid.uuid4().hex
-        if len(sessions) >= MAX_SESSIONS:
-            sessions.pop(next(iter(sessions)), None)
-        sessions[new_sid] = _default_ui_state()
-        return new_sid, sessions[new_sid]
+    def get_session(request: Request) -> Tuple[UserSession, Dict[str, Any]]:
+        """The user's settings, read from the state cookie (the defaults when it is absent or not valid)."""
+        sent = request.cookies.get(ui_state.COOKIE_NAME)
+        state = ui_state.decode(sent, state_key) or ui_state.default_state()
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        return UserSession(state, sent, https), state
 
-    def attach_cookies(response: Response, sid: str, skin: str) -> Response:
-        response.set_cookie("fl_sid", sid, httponly=True, samesite="lax")
+    def attach_cookies(response: Response, session: UserSession, skin: str) -> Response:
+        """
+        Writes the state cookie when the handler changed the state. A response to a request
+        that changed nothing (a status poll, a page view) leaves the cookie alone, so it
+        cannot overwrite a change another request made in the meantime.
+        """
+        value = ui_state.encode(session.state, state_key)
+        untouched_default = session.sent is None and session.state == ui_state.default_state()
+        if value != session.sent and not untouched_default:
+            response.set_cookie(ui_state.COOKIE_NAME, value, httponly=True, samesite="lax", secure=session.secure)
         response.set_cookie("fl_skin", skin, samesite="lax")
         return response
 
@@ -152,6 +194,8 @@ def create_app(
         )
         top_n = int(st["top_n"]) if st["hold_mode"] == "count" else None
         top_pct = None if top_n is not None else float(st["top_pct"])
+        # While volatility targeting is on, the liquidity limit is not used (they cannot be combined yet)
+        targeting = vol_target.settings_from_state(st)
         kwargs: Dict[str, Any] = {
             "kind": kind,
             "factors": ordered_labels,
@@ -161,6 +205,7 @@ def create_app(
             "end_year": int(st["end_year"]),
             "initial_aum": float(st["initial_aum"]),
             "use_market_cap_weight": bool(st["use_market_cap_weight"]),
+            "use_rank_weight": bool(st["use_rank_weight"]),
             "factor_combination": st["factor_combination"],
             "restrict_fossil_fuels": bool(st["restrict_fossil_fuels"]),
             "selected_sectors": None,
@@ -168,13 +213,17 @@ def create_app(
             "top_pct": top_pct,
             "top_n": top_n,
             "trading_cost_bps": float(st["trading_cost_bps"]),
-            "liquidity_limit": st["liquidity_limit"],
+            "liquidity_limit": None if targeting is not None else st["liquidity_limit"],
+            "vol_target": targeting,
         }
         kwargs.update(overrides)
         return validate_and_build_wrds_job(**kwargs)
 
     def can_submit(st: Dict[str, Any]) -> Tuple[bool, str]:
         has_factors = len(st["selected_factors"]) > 0
+        if st["use_rank_weight"] and not has_factors:
+            # Rank Weight ranks by the factors, so it needs one even at Top 100%
+            return False, catalog.RANK_WEIGHT_NEEDS_FACTOR
         whole = st["hold_mode"] == "pct" and holds_whole_filter(st["top_pct"], None)
         if not has_factors and not whole:
             return False, "Select at least one factor to run (or set Hold to Top 100%)."
@@ -199,7 +248,11 @@ def create_app(
             "st": st,
             "lambda_name": lambda_invoker.function_name,
             "frequencies": catalog.WRDS_FREQUENCY_LABELS,
+            "weightings": [(key, catalog.WEIGHTING_OPTION_LABELS[key]) for key in catalog.WEIGHTINGS],
+            "weighting": labels.weighting_key(st),
+            "rank_weight_rule": catalog.RANK_WEIGHT_RULE,
             "liquidity_limits": catalog.LIQUIDITY_LIMITS,
+            "vol": vol_target.sidebar_context(st),
             "gics_levels": [(lvl, catalog.GICS_LEVEL_LABELS[lvl]) for lvl in catalog.GICS_LEVEL_ORDER],
             "gics_options": gics_options,
             "first_year": catalog.WRDS_FIRST_YEAR,
@@ -251,11 +304,7 @@ def create_app(
         initial = float(job.get("initial_aum", 1000.0))
         final_val = float(res.get("final_value", initial))
         p_rets = res.get("yearly_returns") or []
-        ppy = int(res.get("periods_per_year") or 1)
-        n_years = len(p_rets) / ppy if ppy else 0.0
-        cagr = res.get("cagr")
-        if cagr is None:
-            cagr = ((final_val / initial) ** (1.0 / n_years) - 1.0) if n_years > 0 and initial > 0 else 0.0
+        cagr = compare.headline_cagr(job, res)
         sharpe = float(res.get("sharpe_portfolio", 0.0))
         mdd = float(res.get("max_drawdown_portfolio", 0.0))
         win_rate = float(res.get("win_rate", 0.0))
@@ -324,16 +373,26 @@ def create_app(
             "cohort_svg": cohort_svg,
             "factor_risk": res.get("factor_risk"),
             "liquidity_limit": res.get("liquidity_limit"),
+            "vol_target": vol_target.results_display(res),
             "rebalance_dates": res.get("rebalance_dates") or [],
         }
 
     def resolve_saved_run(st: Dict[str, Any], run_id: str) -> Optional[Dict[str, Any]]:
+        """A completed run by its run ID (the run store), or a saved analysis by its analysis ID (S3)."""
+        if ANALYSIS_ID_RE.match(run_id or ""):
+            try:
+                return readonly_s3.load_saved_record(run_id)
+            except SavedAnalysisNotFoundError:
+                return None
         rec = coordinator.get_run(run_id)
         if rec is not None and rec.get("status") == "completed":
             return rec
-        if run_id in st["opened_saved"]:
-            return st["opened_saved"][run_id]
         return None
+
+    def status_ctx(request: Request, rec: Dict[str, Any]) -> Dict[str, Any]:
+        """The run status fragment's context: the record, the stages, and the seconds since it was submitted."""
+        elapsed = max(0, int(time.time() - float(rec.get("created_at") or time.time())))
+        return {"request": request, "run": rec, "stages": RUN_STAGES, "elapsed": elapsed}
 
     def register_saved_run(st: Dict[str, Any], run_id: str) -> None:
         ids = [rid for rid in st["saved_run_ids"] if rid != run_id]
@@ -349,7 +408,43 @@ def create_app(
             "version": "2.0.0",
             "root_path": effective_root,
             "backtest_lambda_configured": bool(lambda_invoker.function_name),
+            "run_store": run_store.name,
+            "login": gate is not None,
         }
+
+    # ---- Login (shared password; off unless FACTOR_LAKE_APP_PASSWORD is set) --
+
+    def login_page(request: Request, target: str, error: Optional[str] = None, status_code: int = 200):
+        ctx = {"request": request, "skin": get_skin(request), "next": target, "error": error}
+        return templates.TemplateResponse(request=request, name="login.html", context=ctx, status_code=status_code)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request, next: str = ""):  # noqa: A002 - the query parameter is called "next"
+        target = login.safe_next(next, effective_root)
+        if gate is None or gate.cookie_valid(request.cookies.get(login.COOKIE_NAME)):
+            return RedirectResponse(target, status_code=303)
+        return login_page(request, target)
+
+    @app.post("/login", response_class=HTMLResponse)
+    async def login_submit(request: Request):
+        params = await parse_form(request)
+        target = login.safe_next((params.get("next") or [""])[0], effective_root)
+        if gate is None:
+            return RedirectResponse(target, status_code=303)
+        if not gate.password_matches((params.get("password") or [""])[0]):
+            await asyncio.sleep(login.FAILED_LOGIN_DELAY_SECONDS)
+            return login_page(request, target, error=login.WRONG_PASSWORD_MESSAGE, status_code=401)
+        resp = RedirectResponse(target, status_code=303)
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        resp.set_cookie(login.COOKIE_NAME, gate.new_cookie(), max_age=login.SESSION_SECONDS,
+                        httponly=True, samesite="lax", secure=https)
+        return resp
+
+    @app.post("/logout")
+    def logout():
+        resp = RedirectResponse(url("/login"), status_code=303)
+        resp.delete_cookie(login.COOKIE_NAME)
+        return resp
 
     # ---- Page Routes (6 Tabs) ----------------------------------------------
 
@@ -369,7 +464,7 @@ def create_app(
         for rid in st["saved_run_ids"]:
             r = resolve_saved_run(st, rid)
             if r:
-                label = r.get("name") or f"Run {rid[:6]} ({r['job'].get('frequency', 'legacy')})"
+                label = r.get("name") or f"Run {rid[:6]} ({labels.frequency_label(r['job'])})"
                 runs_meta.append({"id": rid, "label": label})
 
         chosen_id = run_id if run_id and resolve_saved_run(st, run_id) else (runs_meta[0]["id"] if runs_meta else None)
@@ -395,15 +490,7 @@ def create_app(
             rec = resolve_saved_run(st, raw_id.strip())
             if rec is None:
                 try:
-                    loaded = readonly_s3.load_saved_analysis(raw_id.strip())
-                    rec = {
-                        "run_id": loaded["id"],
-                        "job": loaded["job"],
-                        "result": loaded["result"],
-                        "name": loaded.get("summary") or loaded["id"][:8],
-                        "status": "completed",
-                    }
-                    st["opened_saved"][loaded["id"]] = rec
+                    rec = readonly_s3.load_saved_record(raw_id.strip())
                 except SavedAnalysisNotFoundError as exc:
                     errors.append(f"{raw_id}: {exc}")
                     continue
@@ -413,40 +500,36 @@ def create_app(
             **base_ctx(request, st, "Compare", skin),
             "compare_ids": st["compare_ids"],
             "compared": compared,
+            "metric_rows": compare.comparison_rows([d["record"] for d in compared]),
             "errors": errors,
         }
         resp = templates.TemplateResponse(request=request, name="compare.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
     @app.get("/scoreboard", response_class=HTMLResponse)
-    def scoreboard_page(request: Request, rank_by: str = "sharpe"):
+    def scoreboard_page(request: Request, rank_by: str = scoreboard.DEFAULT_RANK, source: str = "wrds",
+                        show: str = "", refresh: str = ""):
         sid, st = get_session(request)
         skin = get_skin(request)
-        entries = readonly_s3.list_scoreboard_entries(limit=30)
-        # Also include completed runs in this session's store
-        for rid in st["saved_run_ids"]:
-            rec = resolve_saved_run(st, rid)
-            if rec and rec.get("result"):
-                res = rec["result"]
-                entries.append({
-                    "analysis_id": rec.get("analysis_id") or rid,
-                    "summary": rec.get("name") or ", ".join(rec["job"].get("factors", [])),
-                    "scores": {
-                        "mode": rec["job"].get("data_mode", "wrds"),
-                        "frequency": rec["job"].get("frequency", "quarterly"),
-                        "metrics": {
-                            "sharpe": res.get("sharpe_portfolio"),
-                            "cagr": res.get("cagr"),
-                            "max_drawdown": res.get("max_drawdown_portfolio"),
-                            "win_rate": res.get("win_rate"),
-                        },
-                    },
-                })
-        entries.sort(
-            key=lambda e: float((e.get("scores") or {}).get("metrics", {}).get(rank_by) or -999.0),
-            reverse=True,
-        )
-        ctx = {**base_ctx(request, st, "Scoreboard", skin), "entries": entries, "rank_by": rank_by}
+        rank_by = rank_by if rank_by in scoreboard.METRICS_BY_KEY else scoreboard.DEFAULT_RANK
+        source = source if source in scoreboard.SOURCES else "wrds"
+        error = None
+        try:
+            listing = readonly_s3.list_scored_analyses(refresh=bool(refresh))
+        except SavedAnalysisListError as exc:
+            listing, error = {"entries": [], "total": 0}, str(exc)
+        board = scoreboard.build_scoreboard(listing["entries"], rank_by=rank_by, source=source)
+        show_all = show == "all"
+        ctx = {
+            **base_ctx(request, st, "Scoreboard", skin),
+            "board": board,
+            "rows": board["rows"] if show_all else board["rows"][: scoreboard.TOP_ROWS],
+            "show_all": show_all,
+            "metrics": scoreboard.METRICS,
+            "rank_by": rank_by,
+            "source": source,
+            "error": error,
+        }
         resp = templates.TemplateResponse(request=request, name="scoreboard.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
@@ -454,7 +537,12 @@ def create_app(
     def data_viewer_page(request: Request):
         sid, st = get_session(request)
         skin = get_skin(request)
-        ctx = {**base_ctx(request, st, "Data Viewer", skin), "preview": None}
+        ctx = {
+            **base_ctx(request, st, "Data Viewer", skin),
+            "preview": None,
+            "preview_on": preview_approved(),
+            "preview_disabled_message": PREVIEW_DISABLED_MESSAGE,
+        }
         resp = templates.TemplateResponse(request=request, name="data_viewer.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
@@ -475,10 +563,13 @@ def create_app(
         skin = get_skin(request)
         ctype = request.headers.get("content-type", "")
         if "application/json" in ctype:
-            body = await request.json()
             try:
-                job = validate_and_build_wrds_job(**body)
-            except (ValidationError, TypeError) as exc:
+                body = await request.json()
+            except ValueError:
+                return JSONResponse({"detail": "The request body is not valid JSON."}, status_code=422)
+            try:
+                job = build_job_from_request(body)
+            except ValidationError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=422)
             name = str(body.get("name", ""))
             note = str(body.get("note", ""))
@@ -503,7 +594,7 @@ def create_app(
             return attach_cookies(resp, sid, skin)
 
         rec = coordinator.get_run(run_id)
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(
             request=request, name="partials/run_status.html", context=ctx, status_code=202
         )
@@ -533,7 +624,7 @@ def create_app(
             resp.headers["HX-Redirect"] = target
             return attach_cookies(resp, sid, skin)
 
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(request=request, name="partials/run_status.html", context=ctx)
         return attach_cookies(resp, sid, skin)
 
@@ -546,7 +637,7 @@ def create_app(
             return HTMLResponse('<div class="alert err">Original run not found.</div>', status_code=404)
         new_id = coordinator.submit_run(old["job"], name=old.get("name", ""), note=old.get("note", ""))
         rec = coordinator.get_run(new_id)
-        ctx = {"request": request, "run": rec, "stages": RUN_STAGES}
+        ctx = status_ctx(request, rec)
         resp = templates.TemplateResponse(
             request=request, name="partials/run_status.html", context=ctx, status_code=202
         )
@@ -559,10 +650,12 @@ def create_app(
         sid, st = get_session(request)
         skin = get_skin(request)
         params = await parse_form(request)
+        vol_was_on, had_limit = bool(st["vol_target_on"]), st["liquidity_limit"] is not None
         if "frequency" in params and params["frequency"][0] in catalog.WRDS_FREQUENCIES:
             st["frequency"] = params["frequency"][0]
-        if "use_market_cap_weight" in params:
-            st["use_market_cap_weight"] = params["use_market_cap_weight"][0] == "mcap"
+        if "weighting" in params and params["weighting"][0] in catalog.WEIGHTINGS:
+            st["use_market_cap_weight"] = params["weighting"][0] == "mcap"
+            st["use_rank_weight"] = params["weighting"][0] == "rank"
         if "factor_combination" in params and params["factor_combination"][0] in catalog.FACTOR_COMBINATIONS:
             st["factor_combination"] = params["factor_combination"][0]
         if "has_sidebar" in params:
@@ -580,7 +673,7 @@ def create_app(
         if "top_n" in params:
             try:
                 v = int(params["top_n"][0])
-                if v >= 1:
+                if 1 <= v <= ui_state.MAX_TOP_N:
                     st["top_n"] = v
             except ValueError:
                 pass
@@ -595,6 +688,7 @@ def create_app(
                         st["liquidity_limit"] = fl
                 except ValueError:
                     pass
+        vol_target.update_state_from_form(st, params, vol_was_on, had_limit)
         if "trading_cost_bps" in params:
             try:
                 bps = int(float(params["trading_cost_bps"][0]))
@@ -690,15 +784,9 @@ def create_app(
     @app.post("/partials/clear", response_class=HTMLResponse)
     def clear_params(request: Request):
         sid, st = get_session(request)
-        kept_runs = list(st["saved_run_ids"])
-        kept_opened = dict(st["opened_saved"])
-        kept_compare = list(st["compare_ids"])
-        sessions[sid] = {
-            **_default_ui_state(),
-            "saved_run_ids": kept_runs,
-            "opened_saved": kept_opened,
-            "compare_ids": kept_compare,
-        }
+        kept = {"saved_run_ids": list(st["saved_run_ids"]), "compare_ids": list(st["compare_ids"])}
+        st.clear()
+        st.update({**ui_state.default_state(), **kept})
         resp = HTMLResponse('<div class="alert ok">Parameters cleared. Saved runs are kept.</div>')
         resp.headers["HX-Redirect"] = url("/")
         return attach_cookies(resp, sid, get_skin(request))
@@ -743,6 +831,7 @@ def create_app(
                 selected_sectors=rec["job"].get("selected_sectors") or None,
                 gics_filter=rec["job"].get("gics_filter"),
                 trading_cost_bps=rec["job"].get("trading_cost_bps", 0.0),
+                use_rank_weight=bool(rec["job"].get("use_rank_weight", False)),
                 cohort_pct=pct,
             )
             result, _ = lambda_invoker.invoke_job(job)
@@ -783,6 +872,7 @@ def create_app(
                 gics_filter=rec["job"].get("gics_filter"),
                 top_pct=rec["job"].get("top_pct"),
                 top_n=rec["job"].get("top_n"),
+                use_rank_weight=bool(rec["job"].get("use_rank_weight", False)),
                 rebalance_date=rebal_date,
             )
             result, _ = lambda_invoker.invoke_job(job)
@@ -799,18 +889,10 @@ def create_app(
         params = await parse_form(request)
         raw_id = params.get("analysis_id", [""])[0]
         try:
-            loaded = readonly_s3.load_saved_analysis(raw_id)
-            st["opened_saved"][loaded["id"]] = {
-                "run_id": loaded["id"],
-                "analysis_id": loaded["id"],
-                "job": loaded["job"],
-                "result": loaded["result"],
-                "name": loaded.get("summary") or f"Saved {loaded['id'][:8]}",
-                "status": "completed",
-            }
-            register_saved_run(st, loaded["id"])
+            opened = readonly_s3.load_saved_record(raw_id)
+            register_saved_run(st, opened["run_id"])
             resp = HTMLResponse("")
-            resp.headers["HX-Redirect"] = url(f"/results?run_id={loaded['id']}")
+            resp.headers["HX-Redirect"] = url(f"/results?run_id={opened['run_id']}")
             return attach_cookies(resp, sid, get_skin(request))
         except SavedAnalysisNotFoundError as exc:
             err = HTMLResponse(f'<div class="alert err">{html.escape(str(exc))}</div>')
@@ -830,13 +912,19 @@ def create_app(
     @app.post("/partials/preview", response_class=HTMLResponse)
     async def wrds_preview_partial(request: Request):
         sid, st = get_session(request)
-        gics_filter = (
-            {"level": st["gics_level"], "codes": list(st["gics_codes"])}
-            if st["sector_filter_enabled"] and st["gics_codes"]
-            else None
-        )
-        payload = lambda_invoker.invoke_preview(gics_filter)
-        ctx = {"request": request, "preview": payload}
+        if not preview_approved():
+            # Gate closed here: the Lambda is not asked, whatever its own flag says
+            payload = {"status": "disabled", "message": PREVIEW_DISABLED_MESSAGE}
+        else:
+            gics_filter = (
+                {"level": st["gics_level"], "codes": list(st["gics_codes"])}
+                if st["sector_filter_enabled"] and st["gics_codes"]
+                else None
+            )
+            payload = lambda_invoker.invoke_preview(gics_filter)
+            if payload.get("status") == "disabled":
+                payload = {"status": "disabled", "message": PREVIEW_DISABLED_MESSAGE}
+        ctx = {"request": request, "preview": payload, "preview_disabled_message": PREVIEW_DISABLED_MESSAGE}
         resp = templates.TemplateResponse(request=request, name="partials/preview_table.html", context=ctx)
         return attach_cookies(resp, sid, get_skin(request))
 
@@ -869,10 +957,13 @@ def create_app(
         st["end_year"] = job["end_year"]
         st["initial_aum"] = job["initial_aum"]
         st["use_market_cap_weight"] = job["use_market_cap_weight"]
+        st["use_rank_weight"] = bool(job.get("use_rank_weight", False))
         st["factor_combination"] = job["factor_combination"]
         st["restrict_fossil_fuels"] = job["restrict_fossil_fuels"]
         st["trading_cost_bps"] = int(job.get("trading_cost_bps", 0))
         st["liquidity_limit"] = job.get("liquidity_limit")
+        # A file without vol_target (older files too) opens with volatility targeting off
+        st.update(vol_target.state_from_settings(job.get("vol_target")))
         if job.get("top_n") is not None:
             st["hold_mode"] = "count"
             st["top_n"] = job["top_n"]

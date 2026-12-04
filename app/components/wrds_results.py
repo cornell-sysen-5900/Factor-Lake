@@ -17,7 +17,7 @@ from typing import Any, Dict
 import pandas as pd
 import streamlit as st
 
-from app import liquidity_ui
+from app import liquidity_ui, rank_weight_ui, vol_target_ui
 from app.calculation_preview import preview_for_run, render_calculation_preview
 from app.streamlit_utils import describe_compute, load_wrds_holdings, run_wrds_ranked
 from app.wrds_tables import (
@@ -51,6 +51,7 @@ from components.results_tab import (
     _render_year_by_year_table,
 )
 from src.factor_risk import describe_factor_risk
+from Visualizations.vol_target_plot import plot_vol_target
 from Visualizations.wrds_plots import plot_wrds_period_returns
 
 WRDS_DELISTING = "CRSP delisting returns included, then the risk-free rate until the next rebalance"
@@ -90,6 +91,9 @@ def render_wrds_results(run: Dict[str, Any]) -> None:
         with st.expander("Positions capped at each rebalance", expanded=False,
                          key=f"wrds_liquidity_expander_{run['id']}"):
             st.dataframe(liquidity_ui.capped_table(results['liquidity_limit']), hide_index=True, width='stretch')
+    # Volatility targeting (runs with it): tiles, with and without it, the chart, and the tables
+    if results.get('vol_target'):
+        _render_vol_target(run)
     # The WRDS engine's calculation for this run's job, collapsed below the results (saved with the
     # run; opened runs: their stored job)
     render_calculation_preview(preview_for_run(run), saved=True)
@@ -145,6 +149,22 @@ def render_wrds_results(run: Dict[str, Any]) -> None:
     st.divider()
 
 
+def _render_vol_target(run: Dict[str, Any]) -> None:
+    """A run's volatility targeting: what it did to the volatility, the returns and the exposure."""
+    results = run['results']
+    block = results['vol_target']
+    st.write(vol_target_ui.results_title(block))
+    tiles = vol_target_ui.results_tiles(block)
+    for column, (label, value, help_text) in zip(st.columns(len(tiles)), tiles):
+        column.metric(label, value, help=help_text)
+    st.dataframe(vol_target_ui.comparison_table(results), hide_index=True, width='stretch')
+    st.plotly_chart(plot_vol_target(block), width='stretch', key=f"wrds_vol_target_chart_{run['id']}")
+    with st.expander("Realized volatility by year", expanded=False, key=f"wrds_vol_yearly_{run['id']}"):
+        st.dataframe(vol_target_ui.yearly_table(block), hide_index=True, width='stretch')
+    with st.expander("Exposure at each rebalance", expanded=False, key=f"wrds_vol_rebalances_{run['id']}"):
+        st.dataframe(vol_target_ui.rebalance_table(block), hide_index=True, width='stretch')
+
+
 def _render_factor_risk(risk: Dict[str, Any]) -> None:
     """Alpha and R-squared, each factor's exposure and t-stat, and a plain-language line (src/factor_risk.py)."""
     st.header("Factor Risk")
@@ -192,6 +212,14 @@ def _render_holdings(run: Dict[str, Any]) -> None:
         if raw is not None:
             table = holdings_display_table(raw, run['factors'], labels)
             _render_holdings_caption(results, len(table), period, period_return, index=i)
+            if note := rank_weight_ui.holdings_note(run['settings'], results['factor_combination']):
+                st.caption(note)
+            contributions = rank_weight_ui.factor_contributions(raw, run['factors'], labels)
+            if contributions is not None:
+                st.markdown(f"**{rank_weight_ui.CONTRIBUTIONS_TITLE}** ({date})")
+                st.dataframe(contributions, hide_index=True,
+                             column_config={rank_weight_ui.CONTRIBUTION_HEADERS[2]:
+                                            st.column_config.NumberColumn(format="%.2f")})
             _render_holdings_dataframe(run, table, table_number_formats(table, run['factors'], labels),
                                        f"holdings_{date}.csv")
 
