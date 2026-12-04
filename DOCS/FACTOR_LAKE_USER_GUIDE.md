@@ -26,6 +26,7 @@ Set the sidebar, then add factors on the **Analysis** tab.
   December) or Monthly, at month ends. Positions are bought and held until the next rebalance.
 - **Trading cost** and **Liquidity Limit**: see [Trading costs](#trading-costs) and
   [Limit positions by daily volume](#limit-positions-by-daily-volume).
+- **Volatility Targeting**: see [Target a volatility](#target-a-volatility).
 - **Enable Sector Filter**: see [Filter by GICS industry](#filter-by-gics-industry).
 - **Analysis Period**: start and end years, 2002 to 2026. The caption under the years lists the rebalances.
 - **Initial AUM**: the starting portfolio value, $1,000 by default.
@@ -112,6 +113,32 @@ stocks are capped and much of the portfolio can sit in cash. Try a small and a l
       above the limit is cut to the limit, and a stock with no volume data gets no position.
     - **Cash** earns the risk-free rate. Nothing is redistributed: every other position keeps the weight the
       strategy gave it.
+
+### Target a volatility
+
+**Target a volatility** scales the whole portfolio up or down at each rebalance so its expected volatility matches
+a target, 15% a year by default. The strategy still picks the same stocks with the same weights; only the share
+of the money in them changes. The rest earns the risk-free rate, or above 1.0x is borrowed.
+
+The exposure changes only at rebalances, so **Monthly** rebalancing tracks the target most closely. A quarterly
+or semi-annual run keeps one exposure for 3 or 6 months and can be caught by a sudden crash, as in March 2020.
+Volatility targeting can't be combined with a liquidity limit yet: while one is set, the other is disabled.
+
+??? note "Details"
+
+    - **Exposure** = target / estimated volatility, at most the **Leverage cap** (1.0x, 1.5x or the default
+      2.0x; 1.0x never borrows and only cuts risk).
+    - **Estimate.** The new portfolio's volatility from its stocks' daily returns over the last **Estimation
+      window** trading days up to the rebalance (63 by default; 21, 100, 126 or 252). **Sample** weighs every
+      day the same, **EWMA** recent days more. A stock without a return on a day moves like the rest that day;
+      a missing return is never 0%. With fewer than 20 usable days the exposure is 1.0x.
+    - **Borrowing** above 1.0x costs the risk-free rate plus the **Borrowing spread** (50 bps a year by
+      default). Trading costs are charged on the scaled portfolio's trades.
+    - **On the WRDS data**, ROE (higher), top 10%, 2002-2026, 15% target: monthly, realized volatility 16.5%
+      against 24.2% without targeting, CAGR 8.3% against 12.0%, max drawdown -48.9% against -54.1%.
+      Quarterly: 18.4% against 24.0%, CAGR 6.1% against 11.0%, max drawdown -58.1% against -50.7%.
+      Targeting cuts volatility, but holding less in stocks also gives up return.
+    - **Not scaled**: cohort comparisons and ranked lists.
 
 ### Trading costs
 
@@ -201,6 +228,23 @@ Factor Risk shows how much of the return is exposure to common factors rather th
       a liquidity limit it also adds **Avg Daily $ Volume** and **% of Daily Volume**.
     - **Positions capped at each rebalance** lists every date with its capped positions, stocks without
       volume data and cash share.
+
+### Volatility targeting in the results
+
+A run with volatility targeting has a **Volatility Target** caption. Under Performance Summary, tiles give the
+realized volatility against the target and without targeting, the average exposure, the rebalances at the cap
+and the borrowing cost. A table compares CAGR, volatility, Sharpe, max drawdown and final value with and without
+targeting, and a chart shows the volatility and the exposure over time.
+
+??? note "Details"
+
+    - **Realized volatility** comes from the portfolio's daily returns; the chart's lines are over the last
+      3 months at each month end. **Without targeting** is the same strategy, always fully invested.
+    - **Realized volatility by year** and **Exposure at each rebalance** are in expanders under the chart.
+    - **Holdings and Ranks** adds **Exposure**. **Weight %** is still each stock's share of the stocks;
+      **Dollar Value** and **Contribution %** are those of the scaled portfolio.
+    - Compare has a **Volatility Target** row, the calculation preview shows the formula, and exported settings
+      files keep the settings.
 
 ## 5. Compare analyses
 

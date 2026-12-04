@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 import streamlit as st
 
 import streamlit_config as config
-from app import liquidity_ui, rank_weight_ui
+from app import liquidity_ui, rank_weight_ui, vol_target_ui
 from src.trading_costs import MAX_TRADING_COST_BPS
 from src.wrds_calendar import FIRST_MONTH as WRDS_FIRST_MONTH
 from src.wrds_calendar import FIRST_YEAR as WRDS_FIRST_YEAR
@@ -92,6 +92,7 @@ WRDS_PARAMETER_DEFAULTS = {
     TOP_PCT_KEY: DEFAULT_TOP_PCT,
     TOP_N_KEY: DEFAULT_TOP_N,
     liquidity_ui.LIQUIDITY_KEY: liquidity_ui.LIQUIDITY_DEFAULT,
+    **vol_target_ui.DEFAULTS,
 }
 
 
@@ -260,6 +261,7 @@ def render_sidebar(sector_options: List[str], data_source_label: str,
             help=TRADING_COST_HELP
         )
         liquidity_limit = _render_wrds_liquidity_limit() if wrds else None
+        vol_target = _render_wrds_vol_target(frequency, liquidity_limit) if wrds else None
 
         st.divider()
 
@@ -327,6 +329,7 @@ def render_sidebar(sector_options: List[str], data_source_label: str,
             **hold,
             **({'liquidity_limit': liquidity_limit} if liquidity_limit is not None else {}),
             **({'use_rank_weight': True} if use_rank_weight else {}),
+            **({'vol_target': vol_target} if vol_target is not None else {}),
             **costs
         }
     return {
@@ -352,17 +355,63 @@ def _render_wrds_liquidity_limit() -> Optional[float]:
     """
     st.divider()
     st.subheader("Liquidity Limit")
+    # Not combined with volatility targeting yet: while that is on, the limit stays at No limit
+    vol_target_on = bool(st.session_state.get(vol_target_ui.ON_KEY))
     choice = st.radio(
         "Max position, as a share of daily volume:",
         options=list(liquidity_ui.LIQUIDITY_OPTIONS),
         index=0,
         horizontal=True,
         key=liquidity_ui.LIQUIDITY_KEY,
-        help=liquidity_ui.LIQUIDITY_HELP
+        help=liquidity_ui.LIQUIDITY_HELP,
+        disabled=vol_target_on
     )
-    limit = liquidity_ui.option_limit(choice)
-    st.caption(liquidity_ui.sidebar_caption(limit))
+    limit = None if vol_target_on else liquidity_ui.option_limit(choice)
+    st.caption(vol_target_ui.NO_VOL_TARGET_CAPTION if vol_target_on and choice != liquidity_ui.LIQUIDITY_DEFAULT
+               else liquidity_ui.sidebar_caption(limit))
     return limit
+
+
+def _render_wrds_vol_target(frequency: str, liquidity_limit: Optional[float]) -> Optional[Dict[str, Any]]:
+    """
+    Volatility targeting, under the Liquidity Limit: off, or the target, the estimation window
+    and estimator, the leverage cap and the borrowing spread (src/wrds_vol_target.py), and a
+    caption saying when the exposure is reset. Returns the run's vol_target, or None when off.
+    Not with a liquidity limit: then the switch is off and disabled.
+    """
+    st.divider()
+    st.subheader("Volatility Targeting")
+    blocked = liquidity_limit is not None
+    defaults = vol_target_ui.DEFAULTS          # the widgets' starting values (off, 15%, 63 days, ...)
+    on = st.checkbox("Target a volatility", value=defaults[vol_target_ui.ON_KEY], key=vol_target_ui.ON_KEY,
+                     help=vol_target_ui.ON_HELP, disabled=blocked) and not blocked
+    if blocked:
+        st.caption(vol_target_ui.NO_LIQUIDITY_CAPTION)
+        return None
+    if not on:
+        st.caption(vol_target_ui.sidebar_caption(None, frequency))
+        return None
+    def index(options, key):
+        return list(options).index(defaults[key])
+    target = st.slider("Target volatility (% a year)", min_value=vol_target_ui.TARGET_RANGE[0],
+                       max_value=vol_target_ui.TARGET_RANGE[1], value=defaults[vol_target_ui.TARGET_KEY], step=1,
+                       key=vol_target_ui.TARGET_KEY, help=vol_target_ui.TARGET_HELP)
+    window = st.selectbox("Estimation window", options=list(vol_target_ui.WINDOW_OPTIONS),
+                          index=index(vol_target_ui.WINDOW_OPTIONS, vol_target_ui.WINDOW_KEY),
+                          key=vol_target_ui.WINDOW_KEY, help=vol_target_ui.WINDOW_HELP)
+    leverage = st.radio("Leverage cap", options=list(vol_target_ui.LEVERAGE_OPTIONS),
+                        index=index(vol_target_ui.LEVERAGE_OPTIONS, vol_target_ui.LEVERAGE_KEY), horizontal=True,
+                        key=vol_target_ui.LEVERAGE_KEY, help=vol_target_ui.LEVERAGE_HELP)
+    spread = st.number_input("Borrowing spread over the risk-free rate (bps a year)", min_value=0,
+                             max_value=vol_target_ui.MAX_SPREAD_BPS, value=defaults[vol_target_ui.SPREAD_KEY],
+                             step=5, key=vol_target_ui.SPREAD_KEY, help=vol_target_ui.SPREAD_HELP,
+                             disabled=vol_target_ui.LEVERAGE_OPTIONS[leverage] <= 1.0)
+    estimator = st.radio("Estimator", options=list(vol_target_ui.ESTIMATOR_OPTIONS),
+                         index=index(vol_target_ui.ESTIMATOR_OPTIONS, vol_target_ui.ESTIMATOR_KEY), horizontal=True,
+                         key=vol_target_ui.ESTIMATOR_KEY, help=vol_target_ui.ESTIMATOR_HELP)
+    vol_target = vol_target_ui.settings_from_widgets(True, target, window, estimator, leverage, spread)
+    st.caption(vol_target_ui.sidebar_caption(vol_target, frequency))
+    return vol_target
 
 
 def _render_wrds_hold(rank_weighted: bool = False) -> Dict[str, Any]:

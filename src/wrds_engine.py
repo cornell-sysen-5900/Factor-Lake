@@ -41,6 +41,11 @@ See DOCS/WRDS_MODE_DESIGN.md, sections 3, 4 and 7. At each rebalance date t:
    stock's average daily dollar volume), and a stock without volume gets none. The money
    that cannot be placed is held in cash for the period and earns rf; the other weights
    are left as the strategy picked them.
+8. Volatility targeting (vol_target, src/wrds_vol_target.py): with it, at each rebalance
+   the whole stock book is scaled by one exposure k = min(target / estimated volatility,
+   cap), estimated from the bought stocks' daily returns up to t. The rest is cash at rf,
+   or a loan at rf plus a spread, until the next rebalance. Trading costs are charged on
+   the scaled book's turnover. Not combined with a liquidity limit.
 
 Stocks are keyed on permno (two securities can share a ticker on one date).
 """
@@ -57,6 +62,16 @@ from .wrds_data import WrdsData
 from .wrds_factors import WRDS_FACTOR_COLUMNS
 from .wrds_gics import gics_mask, job_gics_filter
 from .wrds_liquidity import LIQUIDITY_COLUMN, add_volume, cap_positions, job_liquidity_limit, liquidity_summary
+from .wrds_vol_target import (
+    NO_DAILY_RETURNS_MESSAGE,
+    book_daily_path,
+    book_vol,
+    exposure,
+    job_vol_target,
+    scaled_daily_path,
+    scaled_monthly_returns,
+    vol_target_summary,
+)
 
 FACTOR_COMBINATIONS = ('mixing', 'integrating')
 # Key of the liquidity limit's cash among a period's holdings (permnos are positive)
@@ -442,7 +457,8 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
                 gics_filter: Optional[Dict[str, Any]] = None,
                 top_n: Optional[int] = None,
                 liquidity_limit: Optional[float] = None,
-                use_rank_weight: bool = False) -> Tuple[Dict[str, Any], pd.DataFrame]:
+                use_rank_weight: bool = False,
+                vol_target: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
     Backtests the holding periods between consecutive dates (rebalancing at every date
     but the last). See run_wrds_backtest for the arguments and the results.
@@ -452,6 +468,11 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
     validate_weighting(use_market_cap_weight, use_rank_weight, factors)
     liquidity_limit = job_liquidity_limit(liquidity_limit)
     trading_cost_bps = validate_trading_cost_bps(trading_cost_bps)
+    vol_target = job_vol_target(vol_target)
+    if vol_target and liquidity_limit:
+        raise ValueError("Volatility targeting and a liquidity limit cannot be combined yet: choose one.")
+    if vol_target and data.daily_returns is None:
+        raise ValueError(NO_DAILY_RETURNS_MESSAGE)
     if len(dates) < 2:
         raise ValueError("A backtest needs at least one holding period.")
     factor_labels = factor_labels or {}
@@ -487,6 +508,12 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
     # and cost (fraction of the value), and |target - drifted| of every stock bought
     drifted = pd.Series(dtype=float)
     gross_returns, turnovers, costs, traded_rows = [], [], [], []
+    # Volatility targeting: each rebalance's estimate, exposure, whether it held stocks and
+    # its borrowing cost ($ above rf); the book's own (unscaled) path after its costs, with
+    # its drifted weights; and the daily diagnostic paths
+    vt_vols, vt_exposures, vt_held, vt_borrow = [], [], [], []
+    book_drifted, book_returns = pd.Series(dtype=float), []
+    daily_dates, book_daily, scaled_daily = [], [], []
     for start, end in zip(rebalance_dates, period_ends):
         months = _month_range(data, start, end)
         used_months[months] = True
@@ -539,6 +566,35 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
                 gross = float((held['weight'] * g).sum() - 1.0)
                 end_weights = drifted_weights(target, by_permno['growth'], by_permno['delisted'])
                 gross_months = portfolio_monthly_returns(target.reindex(permnos).to_numpy(), monthly)
+        if vol_target:
+            # The book (the strategy's own portfolio) at k = 1, after its own costs, for comparison
+            book_turnover, _ = turnover(target, book_drifted)
+            book_returns.append(net_return(gross, cost_fraction(trading_cost_bps, book_turnover)))
+            book_drifted = end_weights
+            # Scale the book by k, estimated from the bought stocks' daily returns up to start
+            book_gross = gross
+            vol = None
+            if held is None:
+                k = 0.0            # nothing to buy: all cash, as without volatility targeting
+            else:
+                vol = book_vol(data.daily_returns, target.index.to_numpy(), target.to_numpy(), start,
+                               vol_target['window_days'], vol_target['estimator'])
+                k = exposure(vol_target['target_pct'], vol, vol_target['max_leverage'])
+            gross_months, borrow = scaled_monthly_returns(gross_months, rf_monthly[months], k,
+                                                          vol_target['borrow_spread_bps'])
+            gross = float(np.prod(1.0 + gross_months) - 1.0)
+            # The scaled book's weights after drift, as shares of the portfolio's value at end
+            end_weights = (end_weights * (k * (1.0 + book_gross) / (1.0 + gross)) if 1.0 + gross > 0
+                           else pd.Series(dtype=float))
+            days, daily = book_daily_path(data.daily_returns, target.index.to_numpy(), target.to_numpy(), start, end)
+            daily_dates.append(days)
+            book_daily.append(daily)
+            scaled_daily.append(scaled_daily_path(daily, k))
+            target = target * k
+            vt_vols.append(vol)
+            vt_exposures.append(k)
+            vt_held.append(held is not None)
+            vt_borrow.append(borrow * value)
         period_turnover, traded = turnover(target, drifted)
         cost = cost_fraction(trading_cost_bps, period_turnover)
         # The rebalance's cost is paid in the period's first month
@@ -596,6 +652,25 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
                                                        without_volume, cash_shares)
         positions = (pd.concat(bought, ignore_index=True) if bought
                      else positions.iloc[0:0])
+    exposures = None     # holdings get an 'exposure' column only with volatility targeting
+    if vol_target:
+        book_values = [float(initial_aum)]
+        for r in book_returns:
+            book_values.append(book_values[-1] * (1.0 + r))
+        book = compute_comprehensive_metrics(
+            np.array(book_returns), np.array(benchmarks['benchmark']), np.array(benchmarks['growth']),
+            np.array(benchmarks['value']), np.array(rf_period), book_values, 0, len(book_returns),
+            periods_per_year=periods_per_year)
+        unscaled = {'final_value': book_values[-1], 'portfolio_values': book_values,
+                    'period_returns': (np.array(book_returns) * 100).tolist(),
+                    'cagr': (book_values[-1] / book_values[0]) ** (periods_per_year / len(book_returns)) - 1.0,
+                    'vol': book['vol_raw_portfolio'], 'sharpe': book['sharpe_portfolio'],
+                    'max_drawdown': book['max_drawdown_portfolio']}
+        results['vol_target'] = vol_target_summary(
+            vol_target, labels[:-1], vt_vols, vt_exposures, vt_held, vt_borrow,
+            pd.DatetimeIndex(np.concatenate([d.to_numpy() for d in daily_dates])),
+            np.concatenate(scaled_daily), np.concatenate(book_daily), month_ends, unscaled)
+        exposures = vt_exposures
     traded = None     # holdings get a 'traded' column only with trading costs
     if trading_cost_bps > 0:
         results.update(cost_results(trading_cost_bps, gross_returns, turnovers, values, periods_per_year))
@@ -603,14 +678,16 @@ def run_periods(data: WrdsData, dates: List[pd.Timestamp], factors: List[str],
     # Positions are bought with what is left after paying the rebalance's cost
     invested = [v * (1.0 - c) for v, c in zip(values, costs)] + values[len(costs):]
     holdings = _holdings_table(positions, growth, panel, invested, rebalance_dates, factors,
-                               factor_combination, factor_labels, traded, with_volume=bool(liquidity_limit))
+                               factor_combination, factor_labels, traded, with_volume=bool(liquidity_limit),
+                               exposures=exposures)
     return results, holdings
 
 
 def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.DataFrame,
                     values: List[float], rebalance_dates: List[pd.Timestamp], factors: List[str],
                     factor_combination: str, factor_labels: Dict[str, str],
-                    traded: Optional[pd.DataFrame] = None, with_volume: bool = False) -> pd.DataFrame:
+                    traded: Optional[pd.DataFrame] = None, with_volume: bool = False,
+                    exposures: Optional[List[float]] = None) -> pd.DataFrame:
     """
     One row per stock held per rebalance date, merged over Mixing sleeves the way
     Legacy's holdings table merges them: weights summed, rank and score from the sleeve
@@ -624,7 +701,9 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     trading costs, adds a 'traded' column after 'weight'. with_volume (runs with a
     liquidity limit) adds 'dollar_volume' (the stock's average daily dollar volume at
     the rebalance date) and 'volume_share' (dollar_value / dollar_volume) after
-    'dollar_value'.
+    'dollar_value'. exposures (runs with volatility targeting: each rebalance's k) adds an
+    'exposure' column after 'weight'; 'weight' stays the stock's share of the book, and
+    dollar_value, shares and contribution are those of the scaled book (k x weight).
 
     Weights, returns and contributions are decimals (Legacy's table shows percent).
     """
@@ -661,13 +740,17 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
     with_traded = traded is not None
 
     start_value = pd.Series(values[:-1], index=rebalance_dates)
-    table['dollar_value'] = table['weight'] * table['date'].map(start_value)
+    scale = 1.0
+    if exposures is not None:
+        table['exposure'] = table['date'].map(pd.Series(exposures, index=rebalance_dates))
+        scale = table['exposure']
+    table['dollar_value'] = table['weight'] * scale * table['date'].map(start_value)
     table['shares'] = table['dollar_value'] / table['prc']
     if with_volume:
         table['dollar_volume'] = table[LIQUIDITY_COLUMN]
         table['volume_share'] = table['dollar_value'] / table['dollar_volume']
     table['period_return'] = table['growth'] - 1.0
-    table['contribution'] = table['weight'] * table['period_return']
+    table['contribution'] = table['weight'] * scale * table['period_return']
     table = table.rename(columns={'date': 'rebalance_date', 'security_name': 'name', 'sector_name': 'sector',
                                   'prc': 'buy_price', **HOLDINGS_GICS_COLUMNS})
     table['_order'] = -table['score'].round(10)
@@ -677,6 +760,7 @@ def _holdings_table(positions: pd.DataFrame, growth: pd.DataFrame, panel: pd.Dat
                + (['picked_by'] if factor_combination == 'mixing' else []) + ['score']
                + list(dict.fromkeys(factors))
                + (['weight_rank'] if with_weight_rank else []) + ['weight']
+               + (['exposure'] if exposures is not None else [])
                + (sleeve_columns if with_sleeve_weights else []) + (['traded'] if with_traded else [])
                + ['shares', 'buy_price', 'dollar_value']
                + (['dollar_volume', 'volume_share'] if with_volume else [])
@@ -698,7 +782,8 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
                       gics_filter: Optional[Dict[str, Any]] = None,
                       top_n: Optional[int] = None,
                       liquidity_limit: Optional[float] = None,
-                      use_rank_weight: bool = False) -> Tuple[Dict[str, Any], pd.DataFrame]:
+                      use_rank_weight: bool = False,
+                      vol_target: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
     Backtests factor portfolios on the WRDS data, rebalanced at the frequency's month
     ends over the calendar years start_year to end_year (src/wrds_calendar.py).
@@ -724,6 +809,8 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
         liquidity_limit: the most a position may be, in percent of the stock's average
             daily dollar volume (one of src/wrds_liquidity.LIQUIDITY_LIMITS), or None for no
             limit. See src/wrds_liquidity.py.
+        vol_target: volatility targeting's settings (src/wrds_vol_target.job_vol_target), or
+            None for none. It needs data.daily_returns and no liquidity limit.
 
     Returns:
         (results, holdings). results has the keys of compute_comprehensive_metrics, with
@@ -738,7 +825,10 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
         date (see _holdings_table), with a 'traded' column above 0 bps. At 0 bps both are
         exactly what they are without trading costs. With a liquidity limit, results has
         'liquidity_limit' (src/wrds_liquidity.liquidity_summary) and the holdings have
-        'dollar_volume' and 'volume_share'; without one both are as before.
+        'dollar_volume' and 'volume_share'; without one both are as before. With volatility
+        targeting, every return, value and metric is the scaled portfolio's, results has
+        'vol_target' (src/wrds_vol_target.vol_target_summary) and the holdings have 'exposure';
+        without it both are as before.
     """
     months = period_boundaries(frequency, start_year, end_year, first_month, last_month)
     dates = [data.month_date(m) for m in months]
@@ -747,4 +837,5 @@ def run_wrds_backtest(data: WrdsData, factors: List[str], factor_directions: Dic
                        factor_combination=factor_combination, restrict_fossil_fuels=restrict_fossil_fuels,
                        selected_sectors=selected_sectors, factor_labels=factor_labels,
                        trading_cost_bps=trading_cost_bps, gics_filter=gics_filter, top_n=top_n,
-                       liquidity_limit=liquidity_limit, use_rank_weight=use_rank_weight)
+                       liquidity_limit=liquidity_limit, use_rank_weight=use_rank_weight,
+                       vol_target=vol_target)

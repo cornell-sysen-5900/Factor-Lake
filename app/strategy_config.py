@@ -16,24 +16,30 @@ without it (older ones too) open at No limit.
 
 WRDS settings have use_rank_weight (true) only for rank weighting, with use_market_cap_weight
 false; files without it (older ones too) are equal or market cap weighted.
+
+WRDS settings have vol_target (src/wrds_vol_target.job_vol_target: target_pct, window_days,
+estimator, max_leverage, borrow_spread_bps) only when volatility targeting is on, never with
+liquidity_limit. Files without it (older ones too) open with it off.
 """
 import json
 import math
 from copy import deepcopy
 
 from app import streamlit_config as config
+from app import vol_target_ui
 from src.trading_costs import MAX_TRADING_COST_BPS
 from src.wrds_calendar import FIRST_YEAR, LAST_YEAR
 from src.wrds_factors import WRDS_SECTORS
 from src.wrds_gics import GICS_LEVELS, level_names, parent_code, validate_gics_filter
 from src.wrds_liquidity import job_liquidity_limit, limit_label
+from src.wrds_vol_target import job_vol_target
 
 MAX_FILE_BYTES = 64 * 1024
 COMMON = {'start_year', 'end_year', 'initial_aum', 'restrict_fossil_fuels',
           'use_market_cap_weight', 'factor_combination', 'selected_sectors',
           'sector_filter_enabled', 'trading_cost_bps'}
 # WRDS settings that are there only when set
-WRDS_OPTIONAL = {'gics_filter', 'top_pct', 'top_n', 'liquidity_limit', 'use_rank_weight'}
+WRDS_OPTIONAL = {'gics_filter', 'top_pct', 'top_n', 'liquidity_limit', 'use_rank_weight', 'vol_target'}
 # Sidebar widget of the WRDS liquidity limit (app/liquidity_ui.LIQUIDITY_KEY)
 LIQUIDITY_INPUT = 'wrds_liquidity_limit_input'
 # The WRDS Hold choice's sidebar widgets (app/components/sidebar.py): the choice, and the
@@ -121,6 +127,13 @@ def validate(document):
         except ValueError as exc:
             raise ValueError(f'Invalid liquidity limit: {exc}') from exc
         require(limit is not None, 'Leave liquidity_limit out when there is no liquidity limit.')
+    if 'vol_target' in s:
+        try:
+            vol_target = job_vol_target(s['vol_target'])
+        except ValueError as exc:
+            raise ValueError(f'Invalid volatility targeting: {exc}') from exc
+        require(vol_target is not None, 'Leave vol_target out when volatility targeting is off.')
+        require('liquidity_limit' not in s, 'Volatility targeting and a liquidity limit cannot be combined yet.')
     if 'use_rank_weight' in s:
         require(s['use_rank_weight'] is True, 'use_rank_weight must be true, or left out.')
         require(not s['use_market_cap_weight'], 'Choose one weighting: market cap or rank, not both.')
@@ -177,6 +190,8 @@ def build(settings, factors, directions, name='', note='', mode=None):
         s['liquidity_limit'] = int(settings['liquidity_limit'])
     if mode == 'wrds' and settings.get('use_rank_weight'):
         s['use_rank_weight'] = True
+    if mode == 'wrds' and settings.get('vol_target') is not None:
+        s['vol_target'] = job_vol_target(settings['vol_target'])
     s.setdefault('trading_cost_bps', 0)
     s.setdefault('sector_filter_enabled', bool(s.get('selected_sectors')))
     if not s['sector_filter_enabled']:
@@ -234,6 +249,8 @@ def widget_values(document):
         values[TOP_N_INPUT] = int(s.get('top_n', DEFAULT_TOP_N))
         # The liquidity limit: a file without one (older files too) has no limit
         values[LIQUIDITY_INPUT] = limit_label(s.get('liquidity_limit'))
+        # Volatility targeting: a file without it (older files too) has it off
+        values.update(vol_target_ui.widget_values(s.get('vol_target')))
     else:
         values['delisting_strategy_input'] = {
             'zero_return': 'Zero Return', 'hold_cash': 'Hold Cash', 'reinvest': 'Reinvest',
